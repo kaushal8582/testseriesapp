@@ -1,0 +1,401 @@
+import React, { useState, useEffect } from 'react';
+import { View, Text, StyleSheet, ScrollView, Alert } from 'react-native';
+import { Button } from '../components/Button';
+import { Card } from '../components/Card';
+import { Loading } from '../components/Loading';
+import { COLORS, FONT_SIZES, SPACING } from '../constants';
+import { Test } from '../types';
+import * as testAttemptApi from '../api/testAttempt';
+import { useAuth } from '../context/AuthContext';
+import { RootStackParamList } from '../types';
+import { StackNavigationProp } from '@react-navigation/stack';
+import { RouteProp } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
+
+type TestInstructionScreenNavigationProp = StackNavigationProp<
+  RootStackParamList,
+  'TestInstruction'
+>;
+type TestInstructionScreenRouteProp = RouteProp<RootStackParamList, 'TestInstruction'>;
+
+interface Props {
+  navigation: TestInstructionScreenNavigationProp;
+  route: TestInstructionScreenRouteProp;
+}
+
+export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) => {
+  const { test } = route.params;
+  const { user } = useAuth();
+  const [loading, setLoading] = useState(false);
+  const [isCompleted, setIsCompleted] = useState(false);
+  const [completedAttempt, setCompletedAttempt] = useState<any>(null);
+  const [checkingCompletion, setCheckingCompletion] = useState(true);
+
+  useEffect(() => {
+    checkCompletionStatus();
+  }, [test._id]);
+
+  const checkCompletionStatus = async () => {
+    if (!user) {
+      setCheckingCompletion(false);
+      return;
+    }
+    try {
+      const result = await testAttemptApi.checkTestCompletion(test._id);
+      setIsCompleted(result.isCompleted);
+      setCompletedAttempt(result.attempt);
+    } catch (error) {
+      console.error('Failed to check completion status:', error);
+      setIsCompleted(false);
+    } finally {
+      setCheckingCompletion(false);
+    }
+  };
+
+  const formatDuration = (minutes: number) => {
+    const hours = Math.floor(minutes / 60);
+    const mins = minutes % 60;
+    if (hours > 0) {
+      return `${hours} hour${hours > 1 ? 's' : ''} ${mins} minute${mins > 1 ? 's' : ''}`;
+    }
+    return `${mins} minute${mins > 1 ? 's' : ''}`;
+  };
+
+  const handleStartTest = async () => {
+    if (isCompleted) {
+      // Navigate to result screen if test is already completed
+      if (completedAttempt) {
+        navigation.navigate('Result', { attemptId: completedAttempt._id });
+      }
+      return;
+    }
+
+    if (!test.isFree) {
+      Alert.alert(
+        'Test Locked',
+        'This test requires a subscription. Upgrade to access premium tests.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const attempt = await testAttemptApi.startTest(test._id);
+      navigation.navigate('TestPlayer', { attemptId: attempt._id, testId: test._id });
+    } catch (error: any) {
+      if (error.message?.includes('already completed')) {
+        // Refresh completion status
+        await checkCompletionStatus();
+        Alert.alert('Already Completed', 'You have already completed this test.', [
+          {
+            text: 'View Results',
+            onPress: () => {
+              if (completedAttempt) {
+                navigation.navigate('Result', { attemptId: completedAttempt._id });
+              }
+            },
+          },
+          { text: 'OK' },
+        ]);
+      } else {
+        Alert.alert('Error', error.message || 'Failed to start test');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleViewResults = () => {
+    if (completedAttempt) {
+      navigation.navigate('Result', { attemptId: completedAttempt._id });
+    }
+  };
+
+  return (
+    <ScrollView style={styles.container}>
+      <View style={styles.header}>
+        <Text style={styles.title}>{test.testName}</Text>
+        {test.isFree ? (
+          <View style={styles.freeBadge}>
+            <Text style={styles.freeText}>FREE</Text>
+          </View>
+        ) : (
+          <View style={styles.lockedBadge}>
+            <Ionicons name="lock-closed" size={16} color={COLORS.white} />
+            <Text style={styles.lockedText}>LOCKED</Text>
+          </View>
+        )}
+      </View>
+
+      <Card style={styles.infoCard}>
+        <View style={styles.infoRow}>
+          <Ionicons name="help-circle" size={24} color={COLORS.primary} />
+          <View style={styles.infoContent}>
+            <Text style={styles.infoLabel}>Total Questions</Text>
+            <Text style={styles.infoValue}>{test.totalQuestions}</Text>
+          </View>
+        </View>
+
+        <View style={styles.infoRow}>
+          <Ionicons name="time" size={24} color={COLORS.primary} />
+          <View style={styles.infoContent}>
+            <Text style={styles.infoLabel}>Duration</Text>
+            <Text style={styles.infoValue}>{formatDuration(test.duration)}</Text>
+          </View>
+        </View>
+
+        <View style={styles.infoRow}>
+          <Ionicons name="trophy" size={24} color={COLORS.primary} />
+          <View style={styles.infoContent}>
+            <Text style={styles.infoLabel}>Total Marks</Text>
+            <Text style={styles.infoValue}>{test.totalMarks}</Text>
+          </View>
+        </View>
+      </Card>
+
+      <Card style={styles.instructionsCard}>
+        <Text style={styles.sectionTitle}>Instructions</Text>
+        <View style={styles.instructionItem}>
+          <Text style={styles.instructionText}>
+            • Read each question carefully before selecting your answer
+          </Text>
+        </View>
+        <View style={styles.instructionItem}>
+          <Text style={styles.instructionText}>
+            • You can navigate between questions using the navigation buttons
+          </Text>
+        </View>
+        <View style={styles.instructionItem}>
+          <Text style={styles.instructionText}>
+            • You can save your answer and come back to it later
+          </Text>
+        </View>
+        <View style={styles.instructionItem}>
+          <Text style={styles.instructionText}>
+            • Make sure to submit the test before the time runs out
+          </Text>
+        </View>
+        <View style={styles.instructionItem}>
+          <Text style={styles.instructionText}>
+            • Each correct answer will be awarded marks as specified
+          </Text>
+        </View>
+        {test.instructions && (
+          <View style={styles.instructionItem}>
+            <Text style={styles.instructionText}>• {test.instructions}</Text>
+          </View>
+        )}
+      </Card>
+
+      <Card style={styles.marksCard}>
+        <Text style={styles.sectionTitle}>Marking Scheme</Text>
+        <View style={styles.marksRow}>
+          <Text style={styles.marksLabel}>Correct Answer:</Text>
+          <Text style={styles.marksValue}>+{test.totalMarks / test.totalQuestions} marks</Text>
+        </View>
+        <View style={styles.marksRow}>
+          <Text style={styles.marksLabel}>Wrong Answer:</Text>
+          <Text style={styles.marksValue}>Negative marking may apply</Text>
+        </View>
+        <View style={styles.marksRow}>
+          <Text style={styles.marksLabel}>Unanswered:</Text>
+          <Text style={styles.marksValue}>0 marks</Text>
+        </View>
+      </Card>
+
+      <View style={styles.buttonContainer}>
+        {checkingCompletion ? (
+          <Button
+            title="Loading..."
+            loading={true}
+            disabled={true}
+          />
+        ) : isCompleted ? (
+          <>
+            <View style={styles.completedInfo}>
+              <Ionicons name="checkmark-circle" size={24} color={COLORS.success} />
+              <Text style={styles.completedText}>Test Already Completed</Text>
+            </View>
+            {completedAttempt && (
+              <View style={styles.scoreInfo}>
+                <Text style={styles.scoreText}>
+                  Score: {completedAttempt.score}/{completedAttempt.totalMarks}
+                </Text>
+                <Text style={styles.accuracyText}>
+                  Accuracy: {completedAttempt.accuracy}%
+                </Text>
+                {completedAttempt.rank && (
+                  <Text style={styles.rankText}>Rank: #{completedAttempt.rank}</Text>
+                )}
+              </View>
+            )}
+            <Button
+              title="View Results"
+              onPress={handleViewResults}
+              variant="primary"
+              style={styles.viewResultsButton}
+            />
+          </>
+        ) : (
+          <Button
+            title={test.isFree ? 'Start Test' : 'Upgrade to Unlock'}
+            onPress={handleStartTest}
+            loading={loading}
+            variant={test.isFree ? 'primary' : 'outline'}
+            disabled={!test.isFree}
+          />
+        )}
+      </View>
+    </ScrollView>
+  );
+};
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.background,
+  },
+  header: {
+    backgroundColor: COLORS.white,
+    padding: SPACING.lg,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  title: {
+    fontSize: FONT_SIZES.xxl,
+    fontWeight: 'bold',
+    color: COLORS.text,
+    flex: 1,
+  },
+  freeBadge: {
+    backgroundColor: COLORS.success,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    borderRadius: 12,
+  },
+  freeText: {
+    color: COLORS.white,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: '600',
+  },
+  lockedBadge: {
+    backgroundColor: COLORS.locked,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  lockedText: {
+    color: COLORS.white,
+    fontSize: FONT_SIZES.xs,
+    fontWeight: '600',
+  },
+  infoCard: {
+    margin: SPACING.lg,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+  },
+  infoContent: {
+    marginLeft: SPACING.md,
+    flex: 1,
+  },
+  infoLabel: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+  },
+  infoValue: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  instructionsCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.lg,
+  },
+  sectionTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: SPACING.md,
+  },
+  instructionItem: {
+    marginBottom: SPACING.sm,
+  },
+  instructionText: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.text,
+    lineHeight: 24,
+  },
+  marksCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.lg,
+  },
+  marksRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.sm,
+  },
+  marksLabel: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.text,
+  },
+  marksValue: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  buttonContainer: {
+    padding: SPACING.lg,
+    marginBottom: SPACING.xl,
+  },
+  completedInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    backgroundColor: COLORS.success + '20',
+    borderRadius: 8,
+    gap: SPACING.sm,
+  },
+  completedText: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: '600',
+    color: COLORS.success,
+  },
+  scoreInfo: {
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+    padding: SPACING.md,
+    backgroundColor: COLORS.background,
+    borderRadius: 8,
+  },
+  scoreText: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: '600',
+    color: COLORS.primary,
+    marginBottom: SPACING.xs,
+  },
+  accuracyText: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.text,
+    marginBottom: SPACING.xs,
+  },
+  rankText: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.textSecondary,
+  },
+  viewResultsButton: {
+    marginTop: SPACING.sm,
+  },
+});
+

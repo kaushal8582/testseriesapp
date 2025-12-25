@@ -1,0 +1,110 @@
+import { apiClient } from './client';
+import { TestAttempt, TestAttemptDetails, ApiResponse } from '../types';
+
+/**
+ * Start a test attempt
+ */
+export const startTest = async (testId: string): Promise<TestAttempt> => {
+  try {
+    const response = await apiClient.post<ApiResponse<{ testAttempt: TestAttempt }>>(
+      `/test-attempts/start/${testId}`
+    );
+    return response.data.data.testAttempt;
+  } catch (error: any) {
+    throw new Error(error.message || 'Failed to start test');
+  }
+};
+
+/**
+ * Submit answer for a question
+ */
+export const submitAnswer = async (
+  attemptId: string,
+  questionId: string,
+  selectedOption: 'A' | 'B' | 'C' | 'D',
+  timeSpent?: number
+): Promise<TestAttempt> => {
+  try {
+    const response = await apiClient.post<ApiResponse<{ testAttempt: TestAttempt }>>(
+      `/test-attempts/${attemptId}/answer`,
+      {
+        questionId,
+        selectedOption,
+        timeSpent: timeSpent || 0,
+      }
+    );
+    return response.data.data.testAttempt;
+  } catch (error: any) {
+    throw new Error(error.message || 'Failed to submit answer');
+  }
+};
+
+/**
+ * Submit test (finalize)
+ */
+export const submitTest = async (attemptId: string): Promise<TestAttempt> => {
+  try {
+    const response = await apiClient.post<ApiResponse<{ testAttempt: TestAttempt }>>(
+      `/test-attempts/${attemptId}/submit`
+    );
+    return response.data.data.testAttempt;
+  } catch (error: any) {
+    throw new Error(error.message || 'Failed to submit test');
+  }
+};
+
+/**
+ * Get test attempt by ID
+ */
+export const getTestAttempt = async (attemptId: string): Promise<TestAttempt> => {
+  try {
+    const response = await apiClient.get<ApiResponse<{ testAttempt: TestAttempt }>>(
+      `/test-attempts/${attemptId}`
+    );
+    return response.data.data.testAttempt;
+  } catch (error: any) {
+    throw new Error(error.message || 'Failed to fetch test attempt');
+  }
+};
+
+/**
+ * Get test attempt details with questions
+ */
+export const getTestAttemptDetails = async (attemptId: string): Promise<TestAttemptDetails> => {
+  try {
+    const response = await apiClient.get<ApiResponse<TestAttemptDetails>>(
+      `/test-attempts/${attemptId}/details`
+    );
+    return response.data.data;
+  } catch (error: any) {
+    throw new Error(error.message || 'Failed to fetch test attempt details');
+  }
+};
+
+/**
+ * Check if user has completed a test
+ */
+export const checkTestCompletion = async (testId: string): Promise<{
+  isCompleted: boolean;
+  attempt: {
+    _id: string;
+    score: number;
+    totalMarks: number;
+    accuracy: number;
+    submittedAt: string;
+    rank?: number;
+  } | null;
+}> => {
+  try {
+    const response = await apiClient.get<ApiResponse<{
+      isCompleted: boolean;
+      attempt: any;
+    }>>(`/test-attempts/check/${testId}`);
+    return response.data.data || { isCompleted: false, attempt: null };
+  } catch (error: any) {
+    console.error('Failed to check test completion:', error);
+    // Return default values instead of throwing
+    return { isCompleted: false, attempt: null };
+  }
+};
+
