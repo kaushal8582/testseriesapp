@@ -7,6 +7,7 @@ import {
   Platform,
   ScrollView,
   Alert,
+  TouchableOpacity,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
 import { Button } from '../components/Button';
@@ -97,6 +98,13 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
             error={errors.password}
           />
 
+          <TouchableOpacity
+            style={styles.forgotPassword}
+            onPress={() => navigation.navigate('ForgotPassword')}
+          >
+            <Text style={styles.forgotPasswordText}>Forgot Password?</Text>
+          </TouchableOpacity>
+
           <Button
             title="Login"
             onPress={handleLogin}
@@ -159,6 +167,16 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   link: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.primary,
+    fontWeight: '600',
+  },
+  forgotPassword: {
+    alignSelf: 'flex-end',
+    marginTop: SPACING.sm,
+    marginBottom: SPACING.xs,
+  },
+  forgotPasswordText: {
     fontSize: FONT_SIZES.md,
     color: COLORS.primary,
     fontWeight: '600',

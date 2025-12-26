@@ -6,6 +6,8 @@ import {
   ScrollView,
   TouchableOpacity,
   RefreshControl,
+  Image,
+  StatusBar,
 } from 'react-native';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
@@ -18,11 +20,16 @@ import * as examApi from '../api/exam';
 import * as categoryApi from '../api/category';
 import * as userApi from '../api/user';
 import { Category } from '../api/category';
-import { RootStackParamList } from '../types';
+import { RootStackParamList, MainTabParamList } from '../types';
 import { StackNavigationProp } from '@react-navigation/stack';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { CompositeNavigationProp } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 
-type HomeScreenNavigationProp = StackNavigationProp<RootStackParamList, 'Home'>;
+type HomeScreenNavigationProp = CompositeNavigationProp<
+  BottomTabNavigationProp<MainTabParamList, 'Home'>,
+  StackNavigationProp<RootStackParamList>
+>;
 
 interface Props {
   navigation: HomeScreenNavigationProp;
@@ -64,7 +71,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
     try {
       const response = await examApi.getExams({ limit: 10 });
       // Backend returns { exams: Exam[], pagination: {...} }
-      const examsData = response?.exams || response?.data || [];
+      const examsData = response?.exams || [];
       setExams(Array.isArray(examsData) ? examsData : []);
     } catch (error: any) {
       console.error('Failed to load exams:', error);
@@ -109,11 +116,14 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      showsVerticalScrollIndicator={false}
-    >
+    <View style={styles.safeArea}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} translucent={false} />
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        showsVerticalScrollIndicator={false}
+      >
       <View style={styles.header}>
         <View style={styles.headerTop}>
           <Logo size="medium" showText={true} />
@@ -135,6 +145,13 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.sectionHeader}>
           <Ionicons name="grid-outline" size={24} color={COLORS.primary} />
           <Text style={styles.sectionTitle}>Exam Categories</Text>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('Categories')}
+            style={styles.seeAllButton}
+          >
+            <Text style={styles.seeAllText}>See All</Text>
+            <Ionicons name="chevron-forward" size={16} color={COLORS.primary} />
+          </TouchableOpacity>
         </View>
         <ScrollView 
           horizontal 
@@ -146,10 +163,21 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
             categories.map((category) => (
               <TouchableOpacity
                 key={category._id}
-                style={[styles.categoryChip, { backgroundColor: category.color || COLORS.primary }]}
+                style={styles.categoryCard}
                 onPress={() => handleCategoryPress(category.name)}
                 activeOpacity={0.7}
               >
+                {category.icon ? (
+                  <Image
+                    source={{ uri: category.icon }}
+                    style={styles.categoryIcon}
+                    resizeMode="contain"
+                  />
+                ) : (
+                  <View style={[styles.categoryIconPlaceholder, { backgroundColor: category.color || COLORS.primary }]}>
+                    <Text style={styles.categoryIconText}>{category.name.charAt(0).toUpperCase()}</Text>
+                  </View>
+                )}
                 <Text style={styles.categoryText}>{category.name}</Text>
               </TouchableOpacity>
             ))
@@ -208,18 +236,26 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
           </View>
         )}
       </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
   },
+  scrollContent: {
+    flexGrow: 1,
+  },
   header: {
     padding: SPACING.lg,
-    paddingTop: SPACING.xl,
+    paddingTop: SPACING.lg,
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
@@ -244,8 +280,19 @@ const styles = StyleSheet.create({
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: SPACING.md,
     gap: SPACING.sm,
+  },
+  seeAllButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  seeAllText: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.primary,
+    fontWeight: '600',
   },
   sectionTitle: {
     fontSize: FONT_SIZES.lg,
@@ -258,21 +305,43 @@ const styles = StyleSheet.create({
   categoriesContent: {
     paddingHorizontal: SPACING.lg,
   },
-  categoryChip: {
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.md,
-    borderRadius: 25,
-    marginRight: SPACING.sm,
+  categoryCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 12,
+    marginRight: SPACING.md,
+    padding: SPACING.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: 100,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 2,
   },
-  categoryText: {
+  categoryIcon: {
+    width: 60,
+    height: 60,
+    marginBottom: SPACING.xs,
+  },
+  categoryIconPlaceholder: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: SPACING.xs,
+  },
+  categoryIconText: {
     color: COLORS.white,
+    fontSize: FONT_SIZES.xl,
+    fontWeight: 'bold',
+  },
+  categoryText: {
+    color: COLORS.text,
     fontSize: FONT_SIZES.sm,
     fontWeight: '600',
+    textAlign: 'center',
   },
   examCard: {
     marginBottom: SPACING.md,

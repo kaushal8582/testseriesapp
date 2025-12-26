@@ -10,17 +10,17 @@ import { Platform } from 'react-native';
 // For physical device testing, use: 'http://192.168.31.34:3000/api'
 
 const getApiBaseUrl = (): string => {
-  // if (__DEV__) {
+  if (__DEV__) {
   //   // Auto-detect platform
-  //   if (Platform.OS === 'android') {
-  //     // Android emulator - use 10.0.2.2 to access host machine
-  //     // For physical Android device, change to: 'http://192.168.31.34:3000/api'
-  //     return 'http://10.0.2.2:3000/api';
-  //   }
-  //   // iOS simulator - use localhost
-  //   // For physical iOS device, change to: 'http://192.168.31.34:3000/api'
-  //   return 'http://localhost:3000/api';
-  // }
+    if (Platform.OS === 'android') {
+      // Android emulator - use 10.0.2.2 to access host machine
+      // For physical Android device, change to: 'http://192.168.31.34:3000/api'
+      return 'http://10.0.2.2:3000/api';
+    }
+    // iOS simulator - use localhost
+    // For physical iOS device, change to: 'http://192.168.31.34:3000/api'
+    return 'http://localhost:3000/api';
+  }
   // Production URL - update this
   return 'https://backendoftestseries.onrender.com/api';
 };

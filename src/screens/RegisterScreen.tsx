@@ -74,7 +74,8 @@ export const RegisterScreen: React.FC<Props> = ({ navigation }) => {
     setLoading(true);
     try {
       await register(name.trim(), email.trim(), password, phone || undefined);
-      // Navigation will be handled by AuthContext
+      // Navigate to email verification screen
+      navigation.navigate('EmailVerification', { email: email.trim() });
     } catch (error: any) {
       Alert.alert('Registration Failed', error.message || 'Registration failed');
     } finally {

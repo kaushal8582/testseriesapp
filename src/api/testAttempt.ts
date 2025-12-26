@@ -72,11 +72,27 @@ export const getTestAttempt = async (attemptId: string): Promise<TestAttempt> =>
  */
 export const getTestAttemptDetails = async (attemptId: string): Promise<TestAttemptDetails> => {
   try {
+    console.log('API: Fetching test attempt details for:', attemptId);
     const response = await apiClient.get<ApiResponse<TestAttemptDetails>>(
       `/test-attempts/${attemptId}/details`
     );
-    return response.data.data;
+    console.log('API: Response received:', JSON.stringify(response.data, null, 2));
+    
+    // Handle different response structures
+    if (response.data?.data) {
+      console.log('API: Returning response.data.data');
+      return response.data.data;
+    } else if (response.data) {
+      console.log('API: Returning response.data directly');
+      return response.data as TestAttemptDetails;
+    } else {
+      console.error('API: Invalid response structure:', response);
+      throw new Error('Invalid response structure from server');
+    }
   } catch (error: any) {
+    console.error('API: Error fetching test attempt details:', error);
+    console.error('API: Error message:', error.message);
+    console.error('API: Error response:', error.response?.data);
     throw new Error(error.message || 'Failed to fetch test attempt details');
   }
 };

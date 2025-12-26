@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView, StatusBar } from 'react-native';
 import { Card } from '../components/Card';
 import { Loading } from '../components/Loading';
 import { Button } from '../components/Button';
 import { COLORS, FONT_SIZES, SPACING } from '../constants';
 import { TestAttemptDetails } from '../types';
 import * as testAttemptApi from '../api/testAttempt';
+import * as analyticsApi from '../api/analytics';
+import { LeaderboardEntry } from '../api/analytics';
 import { RootStackParamList } from '../types';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { RouteProp } from '@react-navigation/native';
@@ -31,6 +33,11 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<SolutionTab>('all');
   const [showSolutions, setShowSolutions] = useState<Map<string, boolean>>(new Map());
+  const [language, setLanguage] = useState<'english' | 'hindi'>('english');
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [totalAttempts, setTotalAttempts] = useState(0);
+  const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
   const questionsScrollRef = useRef<ScrollView>(null);
   const questionRefs = useRef<Map<string, number>>(new Map());
   const solutionRefs = useRef<Map<string, any>>(new Map());
@@ -41,12 +48,93 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
 
   const loadResult = async () => {
     try {
+      console.log('=== LOADING RESULT ===');
+      console.log('AttemptId:', attemptId);
+      setLoading(true);
+      
       const data = await testAttemptApi.getTestAttemptDetails(attemptId);
+      console.log('=== DATA RECEIVED ===');
+      console.log('Full data:', JSON.stringify(data, null, 2));
+      console.log('Data type:', typeof data);
+      console.log('Has attempt?', !!data?.attempt);
+      console.log('Has questions?', !!data?.questions);
+      
+      // Check if data structure is correct
+      if (!data) {
+        console.error('❌ No data received');
+        setLoading(false);
+        return;
+      }
+      
+      if (!data.attempt) {
+        console.error('❌ No attempt in data:', data);
+        setLoading(false);
+        return;
+      }
+      
+      if (!data.questions) {
+        console.error('❌ No questions in data:', data);
+        setLoading(false);
+        return;
+      }
+      
+      console.log('✅ Data structure is valid');
+      console.log('Attempt:', JSON.stringify(data.attempt, null, 2));
+      console.log('Questions count:', data.questions?.length);
+      
       setResult(data);
+      
+      // Load leaderboard if testId is available (silently fail if not available)
+      // testId can be a string or an object (when populated)
+      let testId: string | undefined;
+      if (data?.attempt?.testId) {
+        if (typeof data.attempt.testId === 'string') {
+          testId = data.attempt.testId;
+        } else if (data.attempt.testId._id) {
+          testId = data.attempt.testId._id;
+        } else if (data.attempt.test?._id) {
+          testId = data.attempt.test._id;
+        }
+      }
+      
+      console.log('TestId extracted:', testId);
+      
+      if (testId) {
+        // Load leaderboard in background, don't block UI
+        loadLeaderboard(testId).catch(() => {
+          // Silently fail - leaderboard is optional
+        });
+      }
     } catch (error: any) {
-      console.error('Failed to load result:', error);
+      console.error('❌ FAILED TO LOAD RESULT');
+      console.error('Error:', error);
+      console.error('Error message:', error.message);
+      console.error('Error stack:', error.stack);
+      console.error('Error response:', error.response?.data);
     } finally {
       setLoading(false);
+      console.log('=== LOADING COMPLETE ===');
+    }
+  };
+
+  const loadLeaderboard = async (testId: string) => {
+    if (!testId) {
+      setLeaderboard([]);
+      setTotalAttempts(0);
+      return;
+    }
+    
+    setLoadingLeaderboard(true);
+    try {
+      const response = await analyticsApi.getTestLeaderboard(testId, { limit: 50 });
+      setLeaderboard(response?.leaderboard || []);
+      setTotalAttempts(response?.pagination?.total || 0);
+    } catch (error: any) {
+      console.error('Failed to load leaderboard:', error);
+      setLeaderboard([]);
+      setTotalAttempts(0);
+    } finally {
+      setLoadingLeaderboard(false);
     }
   };
 
@@ -57,12 +145,76 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
     });
   };
 
-  if (loading || !result) {
+  if (loading) {
     return <Loading message="Loading results..." />;
   }
 
+  if (!result) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+        <View style={styles.container}>
+          <View style={styles.errorContainer}>
+            <Text style={styles.errorText}>No result data available</Text>
+            <Text style={styles.errorText}>AttemptId: {attemptId}</Text>
+            <Button title="Go Home" onPress={handleGoHome} />
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!result.attempt) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+        <View style={styles.container}>
+          <View style={styles.errorContainer}>
+            <Text style={styles.errorText}>No attempt data in result</Text>
+            <Text style={styles.errorText}>Result keys: {Object.keys(result).join(', ')}</Text>
+            <Text style={[styles.errorText, { fontSize: 10 }]}>
+              {JSON.stringify(result, null, 2)}
+            </Text>
+            <Button title="Go Home" onPress={handleGoHome} />
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   const { attempt, questions } = result;
-  const percentage = ((attempt.score / attempt.totalMarks) * 100).toFixed(1);
+  
+  if (!attempt || !questions) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top']}>
+        <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+        <View style={styles.container}>
+          <View style={styles.errorContainer}>
+            <Text style={styles.errorText}>Invalid result data</Text>
+            <Button title="Go Home" onPress={handleGoHome} />
+          </View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  // Safely extract test name - ensure we never render an object
+  const getTestName = () => {
+    if (attempt.test?.testName) {
+      return attempt.test.testName;
+    }
+    if (typeof attempt.testId === 'string') {
+      return attempt.testId;
+    }
+    if (attempt.testId?._id) {
+      return attempt.testId._id;
+    }
+    return 'Test';
+  };
+
+  const percentage = attempt.totalMarks > 0 
+    ? ((attempt.score / attempt.totalMarks) * 100).toFixed(1)
+    : '0';
 
   // Filter questions based on active tab
   const getFilteredQuestions = () => {
@@ -178,11 +330,43 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   return (
-    <ScrollView style={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Test Results</Text>
-        <Text style={styles.subtitle}>{attempt.test?.testName || 'Test'}</Text>
-      </View>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+      <ScrollView style={styles.container}>
+        <View style={styles.header}>
+          <View style={styles.headerContent}>
+            <View style={styles.headerLeft}>
+              <View style={styles.headerIconContainer}>
+                <Ionicons name="trophy" size={24} color={COLORS.primary} />
+              </View>
+              <View style={styles.headerTextContainer}>
+                <Text style={styles.headerLabel}>Test Results</Text>
+                <Text style={styles.headerTitle} numberOfLines={1}>
+                  {getTestName()}
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              onPress={() => setLanguage(language === 'english' ? 'hindi' : 'english')}
+              style={[
+                styles.languageButton,
+                language === 'hindi' && styles.languageButtonActive
+              ]}
+            >
+              <Ionicons 
+                name="language" 
+                size={18} 
+                color={language === 'hindi' ? COLORS.white : COLORS.primary} 
+              />
+              <Text style={[
+                styles.languageButtonText,
+                language === 'hindi' && styles.languageButtonTextActive
+              ]}>
+                {language === 'english' ? 'EN' : 'HI'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
 
       {/* Score Card */}
       <Card style={styles.scoreCard}>
@@ -260,6 +444,130 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
           paddingLeft="15"
           absolute
         />
+      </Card>
+
+      {/* Leaderboard Section */}
+      <Card style={styles.leaderboardCard}>
+        <View style={styles.leaderboardHeader}>
+          <View>
+            <Text style={styles.sectionTitle}>Test Ranking</Text>
+            <Text style={styles.leaderboardSubtitle}>
+              {totalAttempts > 0 ? `${totalAttempts} students attempted this test` : 'Loading...'}
+            </Text>
+          </View>
+          <TouchableOpacity
+            onPress={() => setShowLeaderboard(!showLeaderboard)}
+            style={styles.toggleButton}
+          >
+            <Ionicons 
+              name={showLeaderboard ? 'chevron-up' : 'chevron-down'} 
+              size={20} 
+              color={COLORS.primary} 
+            />
+          </TouchableOpacity>
+        </View>
+
+        {showLeaderboard && (
+          <View style={styles.leaderboardContent}>
+            {loadingLeaderboard ? (
+              <Text style={styles.loadingText}>Loading leaderboard...</Text>
+            ) : leaderboard.length > 0 ? (
+              <>
+                {/* Top 3 */}
+                {leaderboard.slice(0, 3).length > 0 && (
+                  <View style={styles.topThreeContainer}>
+                    {leaderboard.slice(0, 3).map((entry, index) => {
+                      const medalColors = [
+                        { bg: '#FFD700', border: '#FFA500' }, // Gold
+                        { bg: '#C0C0C0', border: '#808080' }, // Silver
+                        { bg: '#CD7F32', border: '#8B4513' }, // Bronze
+                      ];
+                      return (
+                        <View
+                          key={entry.rank}
+                          style={[
+                            styles.topThreeItem,
+                            { backgroundColor: medalColors[index].bg + '20', borderColor: medalColors[index].border },
+                          ]}
+                        >
+                          <View style={[styles.medalIcon, { backgroundColor: medalColors[index].bg }]}>
+                            <Ionicons name="trophy" size={20} color={COLORS.white} />
+                          </View>
+                          <Text style={styles.topThreeRank}>#{entry.rank}</Text>
+                          <Text style={styles.topThreeName} numberOfLines={1}>
+                            {entry.user.name}
+                          </Text>
+                          <Text style={styles.topThreeScore}>
+                            {entry.score}/{entry.totalMarks}
+                          </Text>
+                          <Text style={styles.topThreeAccuracy}>{entry.accuracy}%</Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+
+                {/* Top 40 List */}
+                {leaderboard.length > 3 && (
+                  <View style={styles.leaderboardList}>
+                    <Text style={styles.listHeader}>Top 40</Text>
+                    {leaderboard.slice(3, Math.min(43, leaderboard.length)).map((entry) => (
+                      <View key={entry.rank} style={styles.leaderboardItem}>
+                        <View style={styles.rankBadge}>
+                          <Text style={styles.rankText}>#{entry.rank}</Text>
+                        </View>
+                        <View style={styles.userInfo}>
+                          <Text style={styles.userName} numberOfLines={1}>
+                            {entry.user.name}
+                          </Text>
+                          <Text style={styles.userEmail} numberOfLines={1}>
+                            {entry.user.email}
+                          </Text>
+                        </View>
+                        <View style={styles.scoreInfo}>
+                          <Text style={styles.scoreText}>
+                            {entry.score}/{entry.totalMarks}
+                          </Text>
+                          <Text style={styles.accuracyText}>{entry.accuracy}%</Text>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {/* Show All Attempted Users */}
+                {totalAttempts > leaderboard.length && (
+                  <TouchableOpacity
+                    style={styles.viewAllButton}
+                    onPress={() => {
+                      // Load more leaderboard entries
+                      let testId: string | undefined;
+                      if (attempt.testId) {
+                        if (typeof attempt.testId === 'string') {
+                          testId = attempt.testId;
+                        } else if (attempt.testId._id) {
+                          testId = attempt.testId._id;
+                        }
+                      } else if (attempt.test?._id) {
+                        testId = attempt.test._id;
+                      }
+                      if (testId) {
+                        loadLeaderboard(testId);
+                      }
+                    }}
+                  >
+                    <Text style={styles.viewAllText}>
+                      View All {totalAttempts} Attempted Users
+                    </Text>
+                    <Ionicons name="arrow-forward" size={16} color={COLORS.primary} />
+                  </TouchableOpacity>
+                )}
+              </>
+            ) : (
+              <Text style={styles.emptyText}>No leaderboard data available</Text>
+            )}
+          </View>
+        )}
       </Card>
 
       {/* Solutions Section */}
@@ -407,12 +715,23 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                     </View>
                   </View>
 
-                  <Text style={styles.questionText}>{question.questionText}</Text>
+                  <Text style={styles.questionText}>
+                    {language === 'hindi' && question.questionTextHindi 
+                      ? question.questionTextHindi 
+                      : question.questionText}
+                  </Text>
 
                   <View style={styles.optionsList}>
                     {(['A', 'B', 'C', 'D'] as const).map((option) => {
                       const isCorrect = question.correctOption === option;
                       const isSelected = answer.selectedOption === option;
+                      const optionKey = option as 'A' | 'B' | 'C' | 'D';
+                      const hindiOptionKey = `${option}Hindi` as 'AHindi' | 'BHindi' | 'CHindi' | 'DHindi';
+                      
+                      // Get option text based on language
+                      const optionText = language === 'hindi' && question.options[hindiOptionKey]
+                        ? question.options[hindiOptionKey]
+                        : question.options[optionKey];
                       
                       return (
                         <View
@@ -428,7 +747,9 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                               <Ionicons name="close-circle" size={16} color={COLORS.error} />
                             )}
                           </View>
-                          <Text style={styles.optionText}>{question.options[option]}</Text>
+                          <Text style={styles.optionText}>
+                            {optionText || question.options[optionKey]}
+                          </Text>
                         </View>
                       );
                     })}
@@ -464,7 +785,11 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                   {question.explanation && (
                     <View style={styles.explanationContainer}>
                       <Text style={styles.explanationLabel}>Explanation:</Text>
-                      <Text style={styles.explanationText}>{question.explanation}</Text>
+                      <Text style={styles.explanationText}>
+                        {language === 'hindi' && question.explanationHindi
+                          ? question.explanationHindi
+                          : question.explanation}
+                      </Text>
                     </View>
                   )}
                   
@@ -553,7 +878,9 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                               <Text style={styles.solutionText}>
                                 {typeof question.solution === 'string'
                                   ? question.solution
-                                  : (question.solution.english || question.solution.hindi || 'No solution available')}
+                                  : (language === 'hindi' && question.solution.hindi
+                                      ? question.solution.hindi
+                                      : question.solution.english || question.solution.hindi || 'No solution available')}
                               </Text>
                             </View>
                           </View>
@@ -580,21 +907,65 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
       <View style={styles.buttonContainer}>
         <Button title="Go to Home" onPress={handleGoHome} style={styles.button} />
       </View>
-    </ScrollView>
+      </ScrollView>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
   },
   header: {
     backgroundColor: COLORS.white,
-    padding: SPACING.lg,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
+  },
+  headerContent: {
+    flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: SPACING.md,
+  },
+  headerIconContainer: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.primary + '15',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: SPACING.md,
+  },
+  headerTextContainer: {
+    flex: 1,
+  },
+  headerLabel: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+    marginBottom: 2,
+  },
+  headerTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: 'bold',
+    color: COLORS.text,
   },
   title: {
     fontSize: FONT_SIZES.xxxl,
@@ -605,6 +976,31 @@ const styles = StyleSheet.create({
   subtitle: {
     fontSize: FONT_SIZES.md,
     color: COLORS.textSecondary,
+  },
+  languageButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
+    backgroundColor: COLORS.white,
+    borderWidth: 2,
+    borderColor: COLORS.primary,
+    borderRadius: 20,
+    minWidth: 70,
+    justifyContent: 'center',
+  },
+  languageButtonActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  languageButtonText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  languageButtonTextActive: {
+    color: COLORS.white,
   },
   scoreCard: {
     margin: SPACING.lg,
@@ -990,6 +1386,18 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.md,
     color: COLORS.textSecondary,
   },
+  errorContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: SPACING.xl,
+  },
+  errorText: {
+    fontSize: FONT_SIZES.lg,
+    color: COLORS.error,
+    marginBottom: SPACING.lg,
+    textAlign: 'center',
+  },
   buttonContainer: {
     padding: SPACING.lg,
     gap: SPACING.md,
@@ -997,5 +1405,147 @@ const styles = StyleSheet.create({
   },
   button: {
     marginBottom: 0,
+  },
+  leaderboardCard: {
+    marginBottom: SPACING.md,
+  },
+  leaderboardHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+  },
+  leaderboardSubtitle: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+    marginTop: SPACING.xs,
+  },
+  toggleButton: {
+    padding: SPACING.xs,
+  },
+  leaderboardContent: {
+    marginTop: SPACING.md,
+  },
+  loadingText: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    padding: SPACING.md,
+  },
+  topThreeContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: SPACING.lg,
+    gap: SPACING.sm,
+  },
+  topThreeItem: {
+    flex: 1,
+    alignItems: 'center',
+    padding: SPACING.md,
+    borderRadius: 12,
+    borderWidth: 2,
+    minHeight: 140,
+  },
+  medalIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: SPACING.xs,
+  },
+  topThreeRank: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.xs,
+  },
+  topThreeName: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: SPACING.xs,
+    textAlign: 'center',
+  },
+  topThreeScore: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.primary,
+    marginBottom: SPACING.xs,
+  },
+  topThreeAccuracy: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
+  },
+  leaderboardList: {
+    marginTop: SPACING.md,
+  },
+  listHeader: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: SPACING.sm,
+  },
+  leaderboardItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: SPACING.sm,
+    marginBottom: SPACING.xs,
+    backgroundColor: COLORS.background,
+    borderRadius: 8,
+    gap: SPACING.sm,
+  },
+  rankBadge: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.primary + '20',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  rankText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  userInfo: {
+    flex: 1,
+  },
+  userName: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: 2,
+  },
+  userEmail: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
+  },
+  scoreInfo: {
+    alignItems: 'flex-end',
+  },
+  scoreText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    color: COLORS.primary,
+    marginBottom: 2,
+  },
+  accuracyText: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
+  },
+  viewAllButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SPACING.md,
+    marginTop: SPACING.md,
+    backgroundColor: COLORS.primary + '10',
+    borderRadius: 8,
+    gap: SPACING.xs,
+  },
+  viewAllText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    color: COLORS.primary,
   },
 });

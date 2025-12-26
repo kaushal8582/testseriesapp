@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, StatusBar } from 'react-native';
 import { StudyTimer } from '../components/StudyTimer';
 import { Logo } from '../components/Logo';
 import { COLORS, FONT_SIZES, SPACING } from '../constants';
@@ -9,7 +9,13 @@ export const StudyScreen: React.FC = () => {
   const [selectedTimer, setSelectedTimer] = useState<25 | 45 | 60>(25);
 
   return (
-    <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+    <View style={styles.safeArea}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} translucent={false} />
+      <ScrollView 
+        style={styles.container} 
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
       <View style={styles.header}>
         <Logo size="medium" showText={true} />
         <Text style={styles.subtitle}>Focus & Study Better</Text>
@@ -99,18 +105,26 @@ export const StudyScreen: React.FC = () => {
           <Text style={styles.quoteAuthor}>— Robert Collier</Text>
         </View>
       </View>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
   },
+  scrollContent: {
+    flexGrow: 1,
+  },
   header: {
     padding: SPACING.lg,
-    paddingTop: SPACING.xl,
+    paddingTop: SPACING.lg,
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,

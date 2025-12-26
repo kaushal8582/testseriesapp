@@ -11,10 +11,15 @@ import { COLORS } from '../constants';
 // Auth Screens
 import { LoginScreen } from '../screens/LoginScreen';
 import { RegisterScreen } from '../screens/RegisterScreen';
+import { EmailVerificationScreen } from '../screens/EmailVerificationScreen';
+import { ForgotPasswordScreen } from '../screens/ForgotPasswordScreen';
+import { ResetPasswordScreen } from '../screens/ResetPasswordScreen';
 
 // Main Screens
 import { HomeScreen } from '../screens/HomeScreen';
+import { CategoriesScreen } from '../screens/CategoriesScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
+import { EditProfileScreen } from '../screens/EditProfileScreen';
 import { StudyScreen } from '../screens/StudyScreen';
 import { ExamListScreen } from '../screens/ExamListScreen';
 import { TestListScreen } from '../screens/TestListScreen';
@@ -50,6 +55,16 @@ const MainTabs = () => {
         }}
       />
       <Tab.Screen
+        name="Categories"
+        component={CategoriesScreen}
+        options={{
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="grid" size={size} color={color} />
+          ),
+          tabBarLabel: 'Categories',
+        }}
+      />
+      <Tab.Screen
         name="Study"
         component={StudyScreen}
         options={{
@@ -78,6 +93,9 @@ const AuthStack = () => {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="Login" component={LoginScreen} />
       <Stack.Screen name="Register" component={RegisterScreen} />
+      <Stack.Screen name="EmailVerification" component={EmailVerificationScreen} />
+      <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+      <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
     </Stack.Navigator>
   );
 };
@@ -99,6 +117,11 @@ const MainStack = () => {
         name="Main"
         component={MainTabs}
         options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="EmailVerification"
+        component={EmailVerificationScreen}
+        options={{ title: 'Verify Email', headerShown: true }}
       />
       <Stack.Screen
         name="ExamList"
@@ -130,12 +153,25 @@ const MainStack = () => {
         component={TestAttemptHistoryScreen}
         options={{ title: 'Attempt History' }}
       />
+      <Stack.Screen
+        name="EditProfile"
+        component={EditProfileScreen}
+        options={{ headerShown: false }}
+      />
     </Stack.Navigator>
   );
 };
 
 export const AppNavigator = () => {
   const { isAuthenticated, loading } = useAuth();
+
+  // Temporarily disabled notifications to fix app loading
+  // useEffect(() => {
+  //   // Request notification permissions on app start (non-blocking)
+  //   requestNotificationPermissions().catch((error) => {
+  //     console.warn('Failed to request notification permissions:', error);
+  //   });
+  // }, []);
 
   if (loading) {
     return <Loading message="Loading..." />;

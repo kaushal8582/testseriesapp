@@ -14,6 +14,22 @@ export const getUserProfile = async (): Promise<User> => {
 };
 
 /**
+ * Update user profile (with image upload support)
+ */
+export const updateProfileWithImage = async (formData: FormData): Promise<User> => {
+  try {
+    const response = await apiClient.put<ApiResponse<{ user: User }>>('/users/profile', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+    });
+    return response.data.data.user;
+  } catch (error: any) {
+    throw new Error(error.message || 'Failed to update profile');
+  }
+};
+
+/**
  * Update user profile
  */
 export const updateProfile = async (data: {

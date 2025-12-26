@@ -74,15 +74,21 @@ export interface Test {
 export interface Question {
   _id: string;
   questionText: string;
+  questionTextHindi?: string;
   questionType: 'MCQ';
   options: {
     A: string;
     B: string;
     C: string;
     D: string;
+    AHindi?: string;
+    BHindi?: string;
+    CHindi?: string;
+    DHindi?: string;
   };
   correctOption?: 'A' | 'B' | 'C' | 'D';
   explanation?: string;
+  explanationHindi?: string;
   solution?: string | { english?: string; hindi?: string };
   marks: number;
   negativeMarks: number;
@@ -173,6 +179,9 @@ export type RootStackParamList = {
   Main: undefined;
   Login: undefined;
   Register: undefined;
+  EmailVerification: { email: string };
+  ForgotPassword: undefined;
+  ResetPassword: { email: string };
   Home: undefined;
   ExamList: { category?: string };
   TestList: { examId: string; examTitle: string };
@@ -180,11 +189,13 @@ export type RootStackParamList = {
   TestPlayer: { attemptId: string; testId: string };
   Result: { attemptId: string };
   Profile: undefined;
+  EditProfile: undefined;
   TestAttemptHistory: undefined;
 };
 
 export type MainTabParamList = {
   Home: undefined;
+  Categories: undefined;
   Study: undefined;
   Profile: undefined;
 };

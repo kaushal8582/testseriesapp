@@ -6,6 +6,8 @@ import {
   FlatList,
   TouchableOpacity,
   TextInput,
+  SafeAreaView,
+  StatusBar,
 } from 'react-native';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
@@ -99,8 +101,10 @@ export const ExamListScreen: React.FC<Props> = ({ navigation, route }) => {
   }
 
   return (
-    <View style={styles.container}>
-      <View style={styles.header}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+      <View style={styles.container}>
+        <View style={styles.header}>
         <Text style={styles.title}>{category || 'All Exams'}</Text>
         <View style={styles.searchContainer}>
           <TextInput
@@ -110,37 +114,6 @@ export const ExamListScreen: React.FC<Props> = ({ navigation, route }) => {
             onChangeText={setSearchQuery}
             placeholderTextColor={COLORS.textSecondary}
           />
-        </View>
-        <View style={styles.filterContainer}>
-          <Text style={styles.filterLabel}>Language: </Text>
-          <TouchableOpacity
-            style={[styles.filterChip, selectedLanguage === '' && styles.filterChipActive]}
-            onPress={() => setSelectedLanguage('')}
-          >
-            <Text style={[styles.filterText, selectedLanguage === '' && styles.filterTextActive]}>
-              All
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.filterChip, selectedLanguage === 'English' && styles.filterChipActive]}
-            onPress={() => setSelectedLanguage('English')}
-          >
-            <Text
-              style={[styles.filterText, selectedLanguage === 'English' && styles.filterTextActive]}
-            >
-              English
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.filterChip, selectedLanguage === 'Hindi' && styles.filterChipActive]}
-            onPress={() => setSelectedLanguage('Hindi')}
-          >
-            <Text
-              style={[styles.filterText, selectedLanguage === 'Hindi' && styles.filterTextActive]}
-            >
-              Hindi
-            </Text>
-          </TouchableOpacity>
         </View>
       </View>
 
@@ -174,11 +147,16 @@ export const ExamListScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         }
       />
-    </View>
+      </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,

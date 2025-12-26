@@ -8,11 +8,12 @@ import {
   RefreshControl,
   Alert,
   Modal,
+  StatusBar,
+  Image,
 } from 'react-native';
 import { Card } from '../components/Card';
 import { Loading } from '../components/Loading';
 import { Button } from '../components/Button';
-import { PerformanceChart } from '../components/PerformanceChart';
 import { StudyStreak } from '../components/StudyStreak';
 import { COLORS, FONT_SIZES, SPACING } from '../constants';
 import { useAuth } from '../context/AuthContext';
@@ -44,9 +45,6 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
   const [showExamPreference, setShowExamPreference] = useState(false);
   const [savingPreference, setSavingPreference] = useState(false);
   
-  // Mock performance data for chart
-  const performanceData = [65, 72, 68, 75, 80, 78, 85];
-  const performanceLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
   useEffect(() => {
     loadData();
@@ -180,22 +178,35 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      showsVerticalScrollIndicator={false}
+    <View style={styles.safeArea}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} translucent={false} />
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.scrollContent}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        showsVerticalScrollIndicator={false}
     >
       {/* User Info Card */}
       <Card style={styles.userCard}>
         <View style={styles.userHeader}>
           <View style={styles.avatar}>
-            <Ionicons name="person" size={40} color={COLORS.primary} />
+            {user?.profilePicture ? (
+              <Image source={{ uri: user.profilePicture }} style={styles.avatarImage} />
+            ) : (
+              <Ionicons name="person" size={40} color={COLORS.primary} />
+            )}
           </View>
           <View style={styles.userInfo}>
             <Text style={styles.userName}>{user?.name || 'User'}</Text>
             <Text style={styles.userEmail}>{user?.email}</Text>
             {user?.phone && <Text style={styles.userPhone}>{user.phone}</Text>}
           </View>
+          <TouchableOpacity
+            style={styles.editIconButton}
+            onPress={() => navigation.navigate('EditProfile')}
+          >
+            <Ionicons name="pencil" size={20} color={COLORS.primary} />
+          </TouchableOpacity>
         </View>
       </Card>
 
@@ -245,14 +256,6 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
         />
       </View>
 
-      {/* Performance Chart */}
-      <View style={styles.section}>
-        <PerformanceChart 
-          data={performanceData} 
-          labels={performanceLabels} 
-          title="Weekly Performance"
-        />
-      </View>
 
       {/* Performance Summary */}
       {performance && (
@@ -348,15 +351,6 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
       {/* Actions */}
       <View style={styles.actionsContainer}>
         <Button
-          title="Edit Profile"
-          onPress={() => {
-            // Navigate to edit profile screen
-            Alert.alert('Coming Soon', 'Edit profile feature will be available soon');
-          }}
-          variant="outline"
-          style={styles.actionButton}
-        />
-        <Button
           title="Logout"
           onPress={handleLogout}
           variant="danger"
@@ -450,14 +444,22 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
           </View>
         </View>
       </Modal>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+  scrollContent: {
+    flexGrow: 1,
   },
   section: {
     paddingHorizontal: SPACING.lg,
@@ -474,6 +476,7 @@ const styles = StyleSheet.create({
   userHeader: {
     flexDirection: 'row',
     alignItems: 'center',
+    position: 'relative',
   },
   avatar: {
     width: 80,
@@ -483,6 +486,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: SPACING.md,
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
+  },
+  editIconButton: {
+    padding: SPACING.xs,
+    marginLeft: 'auto',
   },
   userInfo: {
     flex: 1,

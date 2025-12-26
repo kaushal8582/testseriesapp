@@ -7,6 +7,9 @@ import {
   TouchableOpacity,
   Alert,
   Modal,
+  SafeAreaView,
+  StatusBar,
+  Platform,
 } from 'react-native';
 import { Button } from '../components/Button';
 import { Loading } from '../components/Loading';
@@ -18,6 +21,7 @@ import { RootStackParamList } from '../types';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { RouteProp } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+// import { showNotification } from '../utils/notifications'; // Temporarily disabled
 
 type TestPlayerScreenNavigationProp = StackNavigationProp<RootStackParamList, 'TestPlayer'>;
 type TestPlayerScreenRouteProp = RouteProp<RootStackParamList, 'TestPlayer'>;
@@ -220,6 +224,11 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
 
     try {
       const result = await testAttemptApi.submitTest(attemptId);
+      // Show notification (temporarily disabled)
+      // await showNotification(
+      //   'Test Submitted!',
+      //   'Your test has been submitted successfully. Check your results!'
+      // );
       navigation.replace('Result', { attemptId });
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Failed to submit test');
@@ -295,30 +304,32 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
   const answeredCount = Array.from(answers.values()).filter((a) => a.selectedOption).length;
 
   return (
-    <View style={styles.container}>
-      {/* Header with Timer */}
-      <View style={styles.header}>
-        <View style={styles.timerContainer}>
-          <Ionicons name="time-outline" size={20} color={COLORS.error} />
-          <Text style={[styles.timer, timeRemaining < 300 && styles.timerWarning]}>
-            {formatTime(timeRemaining)}
-          </Text>
-        </View>
-        <View style={styles.headerRight}>
-          <TouchableOpacity
-            onPress={() => setLanguage(language === 'english' ? 'hindi' : 'english')}
-            style={styles.languageButton}
-          >
-            <Ionicons name="language" size={18} color={COLORS.primary} />
-            <Text style={styles.languageButtonText}>
-              {language === 'english' ? 'EN' : 'HI'}
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
+      <View style={styles.container}>
+        {/* Header with Timer */}
+        <View style={styles.header}>
+          <View style={styles.timerContainer}>
+            <Ionicons name="time-outline" size={16} color={COLORS.error} />
+            <Text style={[styles.timer, timeRemaining < 300 && styles.timerWarning]}>
+              {formatTime(timeRemaining)}
             </Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={handleSubmit} style={styles.submitButton} disabled={submitting}>
-            <Text style={styles.submitButtonText}>Submit</Text>
-          </TouchableOpacity>
+          </View>
+          <View style={styles.headerRight}>
+            <TouchableOpacity
+              onPress={() => setLanguage(language === 'english' ? 'hindi' : 'english')}
+              style={styles.languageButton}
+            >
+              <Ionicons name="language" size={14} color={COLORS.primary} />
+              <Text style={styles.languageButtonText}>
+                {language === 'english' ? 'EN' : 'HI'}
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={handleSubmit} style={styles.submitButton} disabled={submitting}>
+              <Text style={styles.submitButtonText}>Submit</Text>
+            </TouchableOpacity>
+          </View>
         </View>
-      </View>
 
       {/* Section Tabs */}
       {sections.length > 0 && (
@@ -537,11 +548,16 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         </View>
       </Modal>
-    </View>
+      </View>
+    </SafeAreaView>
   );
 };
 
 const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+    backgroundColor: COLORS.white,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -565,20 +581,23 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    padding: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.sm,
     backgroundColor: COLORS.white,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
     zIndex: 10,
     elevation: 5, // For Android
+    minHeight: 50,
   },
   timerContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SPACING.xs,
+    flex: 1,
   },
   timer: {
-    fontSize: FONT_SIZES.lg,
+    fontSize: FONT_SIZES.sm,
     fontWeight: '600',
     color: COLORS.text,
   },
@@ -588,39 +607,39 @@ const styles = StyleSheet.create({
   headerRight: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.sm,
+    gap: SPACING.xs,
     zIndex: 11,
   },
   languageButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SPACING.xs,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.sm,
+    gap: 4,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 6,
     backgroundColor: COLORS.background,
-    borderRadius: 8,
+    borderRadius: 6,
     borderWidth: 1,
     borderColor: COLORS.border,
-    minWidth: 60,
+    minWidth: 50,
     justifyContent: 'center',
   },
   languageButtonText: {
     color: COLORS.primary,
-    fontSize: FONT_SIZES.sm,
+    fontSize: FONT_SIZES.xs,
     fontWeight: '600',
   },
   submitButton: {
-    paddingHorizontal: SPACING.lg,
-    paddingVertical: SPACING.sm,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: 6,
     backgroundColor: COLORS.error,
-    borderRadius: 8,
-    minWidth: 80,
+    borderRadius: 6,
+    minWidth: 65,
     alignItems: 'center',
     justifyContent: 'center',
   },
   submitButtonText: {
     color: COLORS.white,
-    fontSize: FONT_SIZES.md,
+    fontSize: FONT_SIZES.xs,
     fontWeight: '600',
   },
   sectionTabs: {
