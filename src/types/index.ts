@@ -191,6 +191,9 @@ export type RootStackParamList = {
   Profile: undefined;
   EditProfile: undefined;
   TestAttemptHistory: undefined;
+  SubscriptionPlans: undefined;
+  Payment: { planId: string; paymentId?: string };
+  PaymentHistory: undefined;
 };
 
 export type MainTabParamList = {

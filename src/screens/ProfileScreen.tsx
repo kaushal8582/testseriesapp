@@ -20,9 +20,11 @@ import { useAuth } from '../context/AuthContext';
 import { PerformanceSummary, TestAttempt, Exam } from '../types';
 import * as userApi from '../api/user';
 import * as examApi from '../api/exam';
+import * as subscriptionApi from '../api/subscription';
 import { RootStackParamList } from '../types';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { Ionicons } from '@expo/vector-icons';
+import { UserSubscription } from '../types/subscription';
 
 type ProfileScreenNavigationProp = StackNavigationProp<RootStackParamList, 'Profile'>;
 
@@ -44,6 +46,7 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
   const [primaryExam, setPrimaryExam] = useState<string>('');
   const [showExamPreference, setShowExamPreference] = useState(false);
   const [savingPreference, setSavingPreference] = useState(false);
+  const [subscription, setSubscription] = useState<UserSubscription | null>(null);
   
 
   useEffect(() => {
@@ -61,7 +64,7 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
 
   const loadData = async () => {
     try {
-      const [perfData, attemptsData, streakData] = await Promise.all([
+      const [perfData, attemptsData, streakData, subscriptionData] = await Promise.all([
         userApi.getUserPerformance().catch((err) => {
           console.error('Failed to load performance:', err);
           return null;
@@ -74,17 +77,22 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
           console.error('Failed to load streak:', err);
           return { currentStreak: 0, dailyGoal: 5, completedToday: 0, longestStreak: 0, lastActivityDate: null };
         }),
+        subscriptionApi.getCurrentSubscription().catch((err) => {
+          console.error('Failed to load subscription:', err);
+          return null;
+        }),
       ]);
       
       setPerformance(perfData);
       // Backend returns { attempts: TestAttempt[], pagination: {...} }
-      const attemptsArray = attemptsData?.attempts || attemptsData?.data || [];
+      const attemptsArray = (attemptsData as any)?.attempts || (attemptsData as any)?.data || [];
       setRecentAttempts(Array.isArray(attemptsArray) ? attemptsArray : []);
       
       // Update streak data
       setStudyStreak(streakData?.currentStreak || 0);
       setDailyGoal(streakData?.dailyGoal || 5);
       setCompletedToday(streakData?.completedToday || 0);
+      setSubscription(subscriptionData);
     } catch (error: any) {
       console.error('Failed to load profile data:', error);
       // Set empty arrays on error to prevent crashes
@@ -124,7 +132,7 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
   const loadExams = async () => {
     try {
       const response = await examApi.getExams({ limit: 100 });
-      const examsData = response?.exams || response?.data || [];
+      const examsData = (response as any)?.exams || (response as any)?.data || [];
       setExams(Array.isArray(examsData) ? examsData : []);
     } catch (error: any) {
       console.error('Failed to load exams:', error);
@@ -208,6 +216,58 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
             <Ionicons name="pencil" size={20} color={COLORS.primary} />
           </TouchableOpacity>
         </View>
+      </Card>
+
+      {/* Subscription Status Card */}
+      <Card style={styles.subscriptionCard}>
+        <View style={styles.sectionHeader}>
+          <Ionicons name="star-outline" size={24} color={COLORS.primary} />
+          <Text style={styles.sectionTitle}>Subscription</Text>
+        </View>
+        {subscription ? (
+          <View>
+            <View style={styles.subscriptionInfo}>
+              <View style={styles.subscriptionDetails}>
+                <Text style={styles.subscriptionPlanName}>
+                  {subscription.plan?.name || 'Premium Plan'}
+                </Text>
+                {subscription.isTrial && (
+                  <View style={styles.trialBadge}>
+                    <Text style={styles.trialBadgeText}>Trial</Text>
+                  </View>
+                )}
+              </View>
+              {subscription.endDate && (
+                <Text style={styles.subscriptionExpiry}>
+                  {subscription.isTrial ? 'Trial ends' : 'Expires'} on{' '}
+                  {new Date(subscription.endDate).toLocaleDateString()}
+                </Text>
+              )}
+              {!subscription.endDate && (
+                <Text style={styles.subscriptionExpiry}>Lifetime Access</Text>
+              )}
+            </View>
+            {subscription.status === 'active' && (
+              <TouchableOpacity
+                style={styles.manageButton}
+                onPress={() => navigation.navigate('SubscriptionPlans')}
+              >
+                <Text style={styles.manageButtonText}>Manage Subscription</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        ) : (
+          <View>
+            <Text style={styles.noSubscriptionText}>You're on the free plan</Text>
+            <TouchableOpacity
+              style={styles.upgradeButton}
+              onPress={() => navigation.navigate('SubscriptionPlans')}
+            >
+              <Ionicons name="arrow-up-circle" size={20} color={COLORS.white} />
+              <Text style={styles.upgradeButtonText}>Upgrade to Premium</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </Card>
 
       {/* Exam Preference Card */}
@@ -310,7 +370,7 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
           recentAttempts.map((attempt) => {
             // Handle both test and testId (populated vs non-populated)
             const testName = attempt.test?.testName || 
-                           (typeof attempt.testId === 'object' ? attempt.testId?.testName : null) ||
+                           ((attempt.testId as any)?.testName) ||
                            'Test';
             const submittedDate = attempt.submittedAt || attempt.startedAt;
             
@@ -673,6 +733,69 @@ const styles = StyleSheet.create({
     borderRadius: 8,
   },
   editPreferenceText: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.primary,
+    fontWeight: '600',
+  },
+  subscriptionCard: {
+    marginBottom: SPACING.md,
+  },
+  subscriptionInfo: {
+    marginBottom: SPACING.md,
+  },
+  subscriptionDetails: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.xs,
+  },
+  subscriptionPlanName: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  trialBadge: {
+    backgroundColor: COLORS.successLight,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    borderRadius: 12,
+  },
+  trialBadgeText: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.success,
+    fontWeight: '600',
+  },
+  subscriptionExpiry: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+  },
+  noSubscriptionText: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.md,
+  },
+  upgradeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    backgroundColor: COLORS.primary,
+    padding: SPACING.md,
+    borderRadius: 8,
+  },
+  upgradeButtonText: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.white,
+    fontWeight: '600',
+  },
+  manageButton: {
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    padding: SPACING.sm,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+  manageButtonText: {
     fontSize: FONT_SIZES.md,
     color: COLORS.primary,
     fontWeight: '600',

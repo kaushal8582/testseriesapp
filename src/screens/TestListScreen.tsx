@@ -5,6 +5,7 @@ import {
   StyleSheet,
   FlatList,
   TouchableOpacity,
+  ScrollView,
 } from 'react-native';
 import { Card } from '../components/Card';
 import { Badge } from '../components/Badge';
@@ -13,6 +14,7 @@ import { COLORS, FONT_SIZES, SPACING, DUMMY_TESTS } from '../constants';
 import { Test } from '../types';
 import * as testApi from '../api/test';
 import * as testAttemptApi from '../api/testAttempt';
+import { getTabs, Tab } from '../api/tab';
 import { RootStackParamList } from '../types';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { RouteProp } from '@react-navigation/native';
@@ -29,12 +31,20 @@ interface Props {
 export const TestListScreen: React.FC<Props> = ({ navigation, route }) => {
   const { examId, examTitle } = route.params;
   const [tests, setTests] = useState<Test[]>([]);
+  const [allTests, setAllTests] = useState<Test[]>([]);
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [selectedTabId, setSelectedTabId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [completedTests, setCompletedTests] = useState<Set<string>>(new Set());
 
   useEffect(() => {
+    loadTabs();
     loadTests();
   }, [examId]);
+
+  useEffect(() => {
+    filterTests();
+  }, [selectedTabId, allTests]);
 
   useEffect(() => {
     if (tests.length > 0) {
@@ -42,22 +52,63 @@ export const TestListScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, [tests]);
 
+  const loadTabs = async () => {
+    try {
+      const tabsData = await getTabs(examId);
+      console.log('Loaded tabs:', tabsData);
+      setTabs(tabsData || []);
+      // Set default tab if available
+      if (tabsData && tabsData.length > 0) {
+        const defaultTab = tabsData.find(tab => tab.isDefault);
+        if (defaultTab) {
+          setSelectedTabId(defaultTab._id);
+        } else {
+          setSelectedTabId(tabsData[0]._id);
+        }
+      } else {
+        setSelectedTabId(null);
+      }
+    } catch (error: any) {
+      console.error('Failed to load tabs:', error);
+      setTabs([]);
+      setSelectedTabId(null);
+    }
+  };
+
   const loadTests = async () => {
     try {
-      const response = await testApi.getTests(examId);
+      const response = await testApi.getTests(examId, { limit: 100 });
       // Backend returns { tests: Test[], pagination: {...} }
       const testsData = response?.tests || response?.data || [];
-      setTests(Array.isArray(testsData) ? testsData : []);
+      setAllTests(Array.isArray(testsData) ? testsData : []);
     } catch (error: any) {
       console.error('Failed to load tests:', error);
       // Fallback to dummy data only if network error
       if (error.message && error.message.includes('Network error')) {
-        setTests(DUMMY_TESTS as Test[]);
+        setAllTests(DUMMY_TESTS as Test[]);
       } else {
-        setTests([]);
+        setAllTests([]);
       }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const filterTests = () => {
+    if (!selectedTabId) {
+      // Show all tests if no tab is selected
+      setTests(allTests);
+    } else {
+      // Filter tests by selected tab
+      // Handle both string ID and populated object
+      const filtered = allTests.filter(test => {
+        const testTabId = (test as any).tabId;
+        if (!testTabId) return false;
+        // Handle both string and object (populated)
+        const tabIdStr = typeof testTabId === 'string' ? testTabId : testTabId._id || testTabId.toString();
+        return tabIdStr === selectedTabId;
+      });
+      setTests(filtered);
     }
   };
 
@@ -102,6 +153,47 @@ export const TestListScreen: React.FC<Props> = ({ navigation, route }) => {
         <Text style={styles.title}>{examTitle}</Text>
         <Text style={styles.subtitle}>{tests.length} Tests Available</Text>
       </View>
+
+      {tabs.length > 0 && (
+        <ScrollView 
+          horizontal 
+          showsHorizontalScrollIndicator={false}
+          style={styles.tabsContainer}
+          contentContainerStyle={styles.tabsContent}
+        >
+          <TouchableOpacity
+            style={[
+              styles.tab,
+              !selectedTabId && styles.tabActive,
+            ]}
+            onPress={() => setSelectedTabId(null)}
+          >
+            <Text style={[
+              styles.tabText,
+              !selectedTabId && styles.tabTextActive,
+            ]}>
+              All
+            </Text>
+          </TouchableOpacity>
+          {tabs.map((tab) => (
+            <TouchableOpacity
+              key={tab._id}
+              style={[
+                styles.tab,
+                selectedTabId === tab._id && styles.tabActive,
+              ]}
+              onPress={() => setSelectedTabId(tab._id)}
+            >
+              <Text style={[
+                styles.tabText,
+                selectedTabId === tab._id && styles.tabTextActive,
+              ]}>
+                {tab.name}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      )}
 
       <FlatList
         data={tests || []}
@@ -252,6 +344,43 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: FONT_SIZES.md,
     color: COLORS.textSecondary,
+  },
+  tabsContainer: {
+    backgroundColor: COLORS.white,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    maxHeight: 50,
+  },
+  tabsContent: {
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    alignItems: 'center',
+  },
+  tab: {
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 6,
+    borderRadius: 16,
+    backgroundColor: COLORS.background,
+    marginRight: SPACING.xs,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    minHeight: 32,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  tabActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  tabText: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: COLORS.text,
+    lineHeight: 16,
+  },
+  tabTextActive: {
+    color: COLORS.white,
+    fontWeight: '600',
   },
 });
 

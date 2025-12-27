@@ -6,7 +6,7 @@ import { Test, ApiResponse, PaginatedResponse } from '../types';
  */
 export const getTests = async (
   examId: string,
-  params?: { page?: number; limit?: number }
+  params?: { page?: number; limit?: number; tabId?: string }
 ): Promise<{ tests: Test[]; pagination: any }> => {
   try {
     const response = await apiClient.get<ApiResponse<{ tests: Test[]; pagination: any }>>('/tests', {

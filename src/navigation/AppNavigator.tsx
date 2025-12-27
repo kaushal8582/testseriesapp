@@ -27,6 +27,8 @@ import { TestInstructionScreen } from '../screens/TestInstructionScreen';
 import { TestPlayerScreen } from '../screens/TestPlayerScreen';
 import { ResultScreen } from '../screens/ResultScreen';
 import { TestAttemptHistoryScreen } from '../screens/TestAttemptHistoryScreen';
+import { SubscriptionPlansScreen } from '../screens/SubscriptionPlansScreen';
+import { PaymentScreen } from '../screens/PaymentScreen';
 
 const Stack = createStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -157,6 +159,16 @@ const MainStack = () => {
         name="EditProfile"
         component={EditProfileScreen}
         options={{ headerShown: false }}
+      />
+      <Stack.Screen
+        name="SubscriptionPlans"
+        component={SubscriptionPlansScreen}
+        options={{ title: 'Subscription Plans' }}
+      />
+      <Stack.Screen
+        name="Payment"
+        component={PaymentScreen}
+        options={{ title: 'Payment' }}
       />
     </Stack.Navigator>
   );

@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, ReactNode } from
 import { User } from '../types';
 import { storeAuthToken, getAuthToken, clearAuthData, storeUserData, getUserData } from '../utils/storage';
 import * as authApi from '../api/auth';
+import { registerTokenWithBackend, setupNotificationListeners } from '../utils/pushNotifications';
 
 interface AuthContextType {
   user: User | null;
@@ -24,6 +25,15 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   // Check for existing auth on mount
   useEffect(() => {
     checkAuth();
+    
+    // Setup notification listeners (non-blocking)
+    try {
+      const cleanup = setupNotificationListeners();
+      return cleanup;
+    } catch (error) {
+      console.warn('Failed to setup notification listeners:', error);
+      return () => {}; // Return empty cleanup function
+    }
   }, []);
 
   const checkAuth = async () => {
@@ -39,6 +49,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           const currentUser = await authApi.getCurrentUser();
           setUser(currentUser);
           await storeUserData(currentUser);
+          // Register device token for push notifications
+          registerTokenWithBackend().catch((err) => {
+            console.error('Failed to register device token:', err);
+          });
         } catch (error) {
           // Token invalid, clear storage
           await clearAuthData();
@@ -60,6 +74,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       await storeUserData(response.data.user);
       setToken(response.data.token);
       setUser(response.data.user);
+      // Register device token for push notifications
+      registerTokenWithBackend().catch((err) => {
+        console.error('Failed to register device token:', err);
+      });
     } catch (error: any) {
       throw new Error(error.message || 'Login failed');
     }
@@ -72,6 +90,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       await storeUserData(response.data.user);
       setToken(response.data.token);
       setUser(response.data.user);
+      // Register device token for push notifications
+      registerTokenWithBackend().catch((err) => {
+        console.error('Failed to register device token:', err);
+      });
     } catch (error: any) {
       throw new Error(error.message || 'Registration failed');
     }
