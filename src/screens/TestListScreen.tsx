@@ -117,7 +117,8 @@ export const TestListScreen: React.FC<Props> = ({ navigation, route }) => {
     await Promise.all(
       tests.map(async (test) => {
         try {
-          const result = await testAttemptApi.checkTestCompletion(test._id);
+          // Only check normal test completion (not quiz attempts)
+          const result = await testAttemptApi.checkTestCompletion(test._id, 'normal');
           if (result && result.isCompleted) {
             completedSet.add(test._id);
           }

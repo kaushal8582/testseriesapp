@@ -56,6 +56,7 @@ export const getUserTestAttempts = async (params?: {
   page?: number;
   limit?: number;
   status?: string;
+  attemptType?: 'normal' | 'quiz' | 'all';
 }): Promise<{ attempts: TestAttempt[]; pagination: any }> => {
   try {
     const response = await apiClient.get<ApiResponse<{ attempts: TestAttempt[]; pagination: any }>>(

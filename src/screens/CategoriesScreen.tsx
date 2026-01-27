@@ -11,6 +11,7 @@ import {
   RefreshControl,
 } from 'react-native';
 import { Loading } from '../components/Loading';
+import { Card } from '../components/Card';
 import { COLORS, FONT_SIZES, SPACING } from '../constants';
 import { Category, getCategories } from '../api/category';
 import { RootStackParamList, MainTabParamList } from '../types';
@@ -45,6 +46,7 @@ export const CategoriesScreen: React.FC<Props> = ({ navigation }) => {
     } catch (error: any) {
       console.error('Failed to load categories:', error);
       setCategories([]);
+      // Error is handled gracefully by showing empty state
     } finally {
       setLoading(false);
     }
@@ -75,7 +77,7 @@ export const CategoriesScreen: React.FC<Props> = ({ navigation }) => {
       <View style={styles.container}>
         <View style={styles.header}>
           <Text style={styles.title}>Exam Categories</Text>
-          <Text style={styles.subtitle}>Select a category to view exams</Text>
+          <Text style={styles.subtitle}>Choose your exam category to get started</Text>
         </View>
 
         <FlatList
@@ -101,24 +103,24 @@ export const CategoriesScreen: React.FC<Props> = ({ navigation }) => {
                 />
               ) : (
                 <View style={[styles.categoryIconPlaceholder, { backgroundColor: item.color || COLORS.primary }]}>
-                  <Text style={styles.categoryIconText}>{item.name.charAt(0).toUpperCase()}</Text>
+                  <Text style={styles.categoryIconText}>
+                    {item.name.charAt(0).toUpperCase()}
+                  </Text>
                 </View>
               )}
-              <Text style={styles.categoryName}>{item.name}</Text>
-              {item.description && (
-                <Text style={styles.categoryDescription} numberOfLines={2}>
-                  {item.description}
-                </Text>
-              )}
-              <View style={styles.arrowContainer}>
-                <Ionicons name="chevron-forward" size={20} color={COLORS.primary} />
-              </View>
+              <Text style={styles.categoryText}>{item.name}</Text>
             </TouchableOpacity>
           )}
           ListEmptyComponent={
             <View style={styles.emptyContainer}>
               <Ionicons name="grid-outline" size={64} color={COLORS.textSecondary} />
               <Text style={styles.emptyText}>No categories available</Text>
+              <TouchableOpacity
+                style={styles.retryButton}
+                onPress={loadCategories}
+              >
+                <Text style={styles.retryButtonText}>Retry</Text>
+              </TouchableOpacity>
             </View>
           }
         />
@@ -141,6 +143,11 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     borderBottomWidth: 1,
     borderBottomColor: COLORS.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    elevation: 2,
   },
   title: {
     fontSize: FONT_SIZES.xxl,
@@ -161,10 +168,11 @@ const styles = StyleSheet.create({
   categoryCard: {
     backgroundColor: COLORS.white,
     borderRadius: 12,
-    padding: SPACING.lg,
-    marginBottom: SPACING.md,
-    width: '48%',
+    padding: SPACING.md,
     alignItems: 'center',
+    justifyContent: 'center',
+    width: '48%',
+    marginBottom: SPACING.md,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
@@ -172,38 +180,28 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   categoryIcon: {
-    width: 80,
-    height: 80,
-    marginBottom: SPACING.sm,
+    width: 60,
+    height: 60,
+    marginBottom: SPACING.xs,
   },
   categoryIconPlaceholder: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: SPACING.sm,
+    marginBottom: SPACING.xs,
   },
   categoryIconText: {
     color: COLORS.white,
-    fontSize: FONT_SIZES.xxxl,
+    fontSize: FONT_SIZES.xl,
     fontWeight: 'bold',
   },
-  categoryName: {
-    fontSize: FONT_SIZES.md,
-    fontWeight: '600',
+  categoryText: {
     color: COLORS.text,
-    textAlign: 'center',
-    marginBottom: SPACING.xs,
-  },
-  categoryDescription: {
     fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
+    fontWeight: '600',
     textAlign: 'center',
-    marginBottom: SPACING.sm,
-  },
-  arrowContainer: {
-    marginTop: SPACING.xs,
   },
   emptyContainer: {
     flex: 1,
@@ -215,6 +213,17 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.md,
     color: COLORS.textSecondary,
     marginTop: SPACING.md,
+    marginBottom: SPACING.lg,
+  },
+  retryButton: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    borderRadius: 8,
+  },
+  retryButtonText: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.white,
+    fontWeight: '600',
   },
 });
-

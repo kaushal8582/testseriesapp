@@ -63,6 +63,8 @@ export interface Test {
   order: number;
   description?: string;
   instructions?: string;
+  correctMark?: number; // Marks for correct answer (default: 1)
+  negativeMark?: number; // Negative marks for wrong answer (default: 0)
   exam?: {
     _id: string;
     title: string;
@@ -75,6 +77,7 @@ export interface Question {
   _id: string;
   questionText: string;
   questionTextHindi?: string;
+  questionImage?: string; // URL from Cloudinary
   questionType: 'MCQ';
   options: {
     A: string;
@@ -85,6 +88,18 @@ export interface Question {
     BHindi?: string;
     CHindi?: string;
     DHindi?: string;
+  };
+  optionImages?: {
+    A?: string; // URL from Cloudinary
+    B?: string;
+    C?: string;
+    D?: string;
+  };
+  optionImagesHindi?: {
+    A?: string; // URL from Cloudinary
+    B?: string;
+    C?: string;
+    D?: string;
   };
   correctOption?: 'A' | 'B' | 'C' | 'D';
   explanation?: string;
@@ -194,12 +209,21 @@ export type RootStackParamList = {
   SubscriptionPlans: undefined;
   Payment: { planId: string; paymentId?: string };
   PaymentHistory: undefined;
+  CreateQuizRoom: undefined;
+  TestSelection: { exam: Exam };
+  DateTimeSelection: { exam: Exam; test: Test };
+  JoinQuizRoom: undefined;
+  QuizRoomDetails: { roomCode: string };
+  QuizRoomPlayer: { roomCode: string };
+  QuizResult: { roomCode: string };
+  Leaderboard: undefined;
 };
 
 export type MainTabParamList = {
   Home: undefined;
   Categories: undefined;
-  Study: undefined;
+  Progress: undefined;
+  Quiz: undefined;
   Profile: undefined;
 };
 
@@ -214,6 +238,87 @@ export interface RegisterFormData {
   email: string;
   password: string;
   phone?: string;
+}
+
+// Quiz Room Types
+export interface QuizRoom {
+  _id: string;
+  roomCode: string;
+  hostId: string | {
+    _id: string;
+    name: string;
+    email: string;
+  };
+  roomType: 'platform_test' | 'custom';
+  testId?: string | {
+    _id: string;
+    testName: string;
+  };
+  title: string;
+  description?: string;
+  startTime: string;
+  endTime: string;
+  duration: number;
+  totalMarks: number;
+  marksPerQuestion: number;
+  negativeMarking: number;
+  status: 'scheduled' | 'active' | 'ended';
+  participants: Array<{
+    userId: string | {
+      _id: string;
+      name: string;
+      email: string;
+    };
+    joinedAt: string;
+  }>;
+  settings: {
+    maxParticipants: number;
+    allowLateJoin: boolean;
+  };
+  stats: {
+    totalJoined: number;
+    totalCompleted: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuizRoomAttempt {
+  _id: string;
+  roomId: string;
+  userId: string;
+  answers: Array<{
+    questionId: string;
+    selectedOption: 'A' | 'B' | 'C' | 'D' | null;
+    isCorrect: boolean;
+    marksObtained: number;
+    timeSpent: number;
+  }>;
+  status: 'in-progress' | 'completed';
+  startedAt: string;
+  submittedAt?: string;
+  timeTaken: number;
+  score: number;
+  totalMarks: number;
+  accuracy: number;
+  correctAnswers: number;
+  wrongAnswers: number;
+  skippedAnswers: number;
+}
+
+export interface LeaderboardEntry {
+  rank: number;
+  user: {
+    _id: string;
+    name: string;
+    email: string;
+    profilePicture?: string;
+  };
+  score: number;
+  totalMarks: number;
+  accuracy: number;
+  timeTaken: number;
+  submittedAt: string;
 }
 
 // Constants Types

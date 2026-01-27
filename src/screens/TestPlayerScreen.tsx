@@ -10,6 +10,7 @@ import {
   SafeAreaView,
   StatusBar,
   Platform,
+  Image,
 } from 'react-native';
 import { Button } from '../components/Button';
 import { Loading } from '../components/Loading';
@@ -40,10 +41,11 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
   const [timeRemaining, setTimeRemaining] = useState(0); // in seconds
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [showSubmitModal, setShowSubmitModal] = useState(false);
-  const [showReviewModal, setShowReviewModal] = useState(false);
+  const [showStatsModal, setShowStatsModal] = useState(false);
+  const [submitStats, setSubmitStats] = useState<{ total: number; attempted: number; skipped: number } | null>(null);
   const [questionStartTime, setQuestionStartTime] = useState<Map<string, number>>(new Map());
   const [language, setLanguage] = useState<'english' | 'hindi'>('english');
+  const [isInitialLoad, setIsInitialLoad] = useState(true);
   
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
   const timerIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -60,10 +62,10 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
     };
   }, []);
 
-  // Reload questions when language changes
+  // Reload questions when language changes (but preserve timer)
   useEffect(() => {
-    if (questions.length > 0) {
-      loadQuestions();
+    if (questions.length > 0 && !isInitialLoad) {
+      loadQuestions(true); // Pass flag to skip timer reset
     }
   }, [language]);
 
@@ -108,7 +110,7 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   }, [currentIndex, questions]);
 
-  const loadQuestions = async () => {
+  const loadQuestions = async (skipTimerReset = false) => {
     try {
       const response = await questionApi.getQuestions(testId, { limit: 100, language });
       // Backend returns { questions: Question[], sections: Section[], pagination: {...} }
@@ -117,39 +119,48 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
       setQuestions(Array.isArray(questionsData) ? questionsData : []);
       setSections(Array.isArray(sectionsData) ? sectionsData : []);
       
-      // Initialize answers map
-      const initialAnswers = new Map<string, Answer>();
-      questionsData.forEach((q: Question) => {
-        initialAnswers.set(q._id, {
-          questionId: q._id,
-          selectedOption: null,
-          isCorrect: false,
-          marksObtained: 0,
-          timeSpent: 0,
+      // Only initialize answers map if it's the first load or answers are empty
+      if (!skipTimerReset || answers.size === 0) {
+        const initialAnswers = new Map<string, Answer>();
+        questionsData.forEach((q: Question) => {
+          // Preserve existing answers if available
+          const existingAnswer = answers.get(q._id);
+          initialAnswers.set(q._id, existingAnswer || {
+            questionId: q._id,
+            selectedOption: null,
+            isCorrect: false,
+            marksObtained: 0,
+            timeSpent: 0,
+          });
         });
-      });
-      setAnswers(initialAnswers);
-
-      // Get test attempt to get duration
-      try {
-        const attempt = await testAttemptApi.getTestAttempt(attemptId);
-        // Try to get duration from test object
-        let duration = 60; // Default 60 minutes
-        if (attempt.test && typeof attempt.test === 'object') {
-          duration = attempt.test.duration || 60;
-        } else if (attempt.testId && typeof attempt.testId === 'object') {
-          duration = attempt.testId.duration || 60;
-        }
-        setTimeRemaining(duration * 60); // Convert minutes to seconds
-      } catch (error) {
-        console.error('Failed to load test attempt:', error);
-        // Default to 60 minutes if we can't get the duration
-        setTimeRemaining(60 * 60);
+        setAnswers(initialAnswers);
       }
+
+      // Only set timer on initial load, not when language changes
+      if (!skipTimerReset) {
+        // Get test attempt to get duration
+        try {
+          const attempt = await testAttemptApi.getTestAttempt(attemptId);
+          // Try to get duration from test object
+          let duration = 60; // Default 60 minutes
+          if (attempt.test && typeof attempt.test === 'object') {
+            duration = attempt.test.duration || 60;
+          } else if (attempt.testId && typeof attempt.testId === 'object') {
+            duration = attempt.testId.duration || 60;
+          }
+          setTimeRemaining(duration * 60); // Convert minutes to seconds
+        } catch (error) {
+          console.error('Failed to load test attempt:', error);
+          // Default to 60 minutes if we can't get the duration
+          setTimeRemaining(60 * 60);
+        }
+      }
+      // If skipTimerReset is true, timer remains unchanged
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Failed to load questions');
     } finally {
       setLoading(false);
+      setIsInitialLoad(false);
     }
   };
 
@@ -204,16 +215,12 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
     ) || sections[0];
   };
 
-  const handleReview = () => {
-    setShowReviewModal(true);
-  };
-
-  const handleSubmit = () => {
-    setShowSubmitModal(true);
-  };
-
-  const handleConfirmSubmit = async () => {
-    setShowSubmitModal(false);
+  const handleSubmit = async () => {
+    // Calculate stats before submitting
+    const total = questions.length;
+    const attempted = Array.from(answers.values()).filter((a) => a.selectedOption).length;
+    const skipped = total - attempted;
+    
     setSubmitting(true);
     
     // Clear timer
@@ -224,16 +231,18 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
 
     try {
       const result = await testAttemptApi.submitTest(attemptId);
-      // Show notification (temporarily disabled)
-      // await showNotification(
-      //   'Test Submitted!',
-      //   'Your test has been submitted successfully. Check your results!'
-      // );
-      navigation.replace('Result', { attemptId });
+      // Show stats modal before navigating
+      setSubmitStats({ total, attempted, skipped });
+      setShowStatsModal(true);
     } catch (error: any) {
       Alert.alert('Error', error.message || 'Failed to submit test');
       setSubmitting(false);
     }
+  };
+
+  const handleStatsModalOK = () => {
+    setShowStatsModal(false);
+    navigation.replace('Result', { attemptId });
   };
 
   const handleAutoSubmit = async () => {
@@ -243,21 +252,21 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
       timerIntervalRef.current = null;
     }
 
-    Alert.alert('Time Up!', 'Your test will be submitted automatically.', [
-      {
-        text: 'OK',
-        onPress: async () => {
-          setSubmitting(true);
-          try {
-            await testAttemptApi.submitTest(attemptId);
-            navigation.replace('Result', { attemptId });
-          } catch (error: any) {
-            Alert.alert('Error', error.message || 'Failed to submit test');
-            setSubmitting(false);
-          }
-        },
-      },
-    ]);
+    // Calculate stats
+    const total = questions.length;
+    const attempted = Array.from(answers.values()).filter((a) => a.selectedOption).length;
+    const skipped = total - attempted;
+
+    setSubmitting(true);
+    try {
+      await testAttemptApi.submitTest(attemptId);
+      // Show stats modal before navigating
+      setSubmitStats({ total, attempted, skipped });
+      setShowStatsModal(true);
+    } catch (error: any) {
+      Alert.alert('Error', error.message || 'Failed to submit test');
+      setSubmitting(false);
+    }
   };
 
   const formatTime = (seconds: number) => {
@@ -390,34 +399,69 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
           <Text style={styles.questionNumber}>
             Question {currentIndex + 1} of {questions.length}
           </Text>
-          <Text style={styles.questionText}>{currentQuestion.questionText}</Text>
+          <Text style={styles.questionText}>
+            {language === 'english' ? currentQuestion.questionText : (currentQuestion.questionTextHindi || currentQuestion.questionText)}
+          </Text>
+          
+          {/* Question Image */}
+          {currentQuestion.questionImage && (
+            <View style={styles.questionImageContainer}>
+              <Image
+                source={{ uri: currentQuestion.questionImage }}
+                style={styles.questionImage}
+                resizeMode="contain"
+              />
+            </View>
+          )}
 
           <View style={styles.optionsContainer}>
-            {(['A', 'B', 'C', 'D'] as const).map((option) => (
-              <TouchableOpacity
-                key={option}
-                style={[
-                  styles.option,
-                  currentAnswer?.selectedOption === option && styles.optionSelected,
-                ]}
-                onPress={() => handleOptionSelect(option)}
-              >
-                <View style={styles.optionContent}>
-                  <View
-                    style={[
-                      styles.optionCircle,
-                      currentAnswer?.selectedOption === option && styles.optionCircleSelected,
-                    ]}
-                  >
-                    {currentAnswer?.selectedOption === option && (
-                      <View style={styles.optionCircleInner} />
-                    )}
+            {(['A', 'B', 'C', 'D'] as const).map((option) => {
+              const optionText = language === 'english' 
+                ? currentQuestion.options[option]
+                : (currentQuestion.options[`${option}Hindi` as keyof typeof currentQuestion.options] || currentQuestion.options[option]);
+              
+              const optionImage = language === 'english'
+                ? (currentQuestion.optionImages?.[option])
+                : (currentQuestion.optionImagesHindi?.[option] || currentQuestion.optionImages?.[option]);
+              
+              return (
+                <TouchableOpacity
+                  key={option}
+                  style={[
+                    styles.option,
+                    currentAnswer?.selectedOption === option && styles.optionSelected,
+                  ]}
+                  onPress={() => handleOptionSelect(option)}
+                >
+                  <View style={styles.optionContent}>
+                    <View
+                      style={[
+                        styles.optionCircle,
+                        currentAnswer?.selectedOption === option && styles.optionCircleSelected,
+                      ]}
+                    >
+                      {currentAnswer?.selectedOption === option && (
+                        <View style={styles.optionCircleInner} />
+                      )}
+                    </View>
+                    <View style={styles.optionTextContainer}>
+                      <Text style={styles.optionLabel}>{option}.</Text>
+                      <Text style={styles.optionText}>{optionText}</Text>
+                    </View>
                   </View>
-                  <Text style={styles.optionLabel}>{option}</Text>
-                  <Text style={styles.optionText}>{currentQuestion.options[option]}</Text>
-                </View>
-              </TouchableOpacity>
-            ))}
+                  {/* Option Image */}
+                  {optionImage && (
+                    <View style={styles.optionImageContainer}>
+                      <Image
+                        source={{ uri: optionImage }}
+                        style={styles.optionImage}
+                        resizeMode="contain"
+                      />
+                    </View>
+                  )}
+                </TouchableOpacity>
+              );
+            })}
           </View>
         </View>
       </ScrollView>
@@ -433,9 +477,10 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
         />
         {isLastQuestion ? (
           <Button
-            title="Review & Submit"
-            onPress={handleReview}
+            title="Submit"
+            onPress={handleSubmit}
             disabled={submitting}
+            loading={submitting}
             style={styles.navButton}
           />
         ) : (
@@ -448,101 +493,37 @@ export const TestPlayerScreen: React.FC<Props> = ({ navigation, route }) => {
         )}
       </View>
 
-      {/* Review Modal */}
+      {/* Stats Modal after Submit */}
       <Modal
-        visible={showReviewModal}
+        visible={showStatsModal}
         transparent
         animationType="slide"
-        onRequestClose={() => setShowReviewModal(false)}
+        onRequestClose={handleStatsModalOK}
       >
         <View style={styles.modalOverlay}>
           <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Review Your Answers</Text>
-            <Text style={styles.modalText}>
-              You have answered {answeredCount} out of {questions.length} questions.
-            </Text>
-            
-            <ScrollView style={styles.reviewList} contentContainerStyle={styles.reviewListContent}>
-              {questions.map((q, index) => {
-                const answer = answers.get(q._id);
-                const status = answer?.selectedOption ? 'answered' : 'unanswered';
-                return (
-                  <TouchableOpacity
-                    key={q._id}
-                    style={[
-                      styles.reviewItem,
-                      status === 'answered' && styles.reviewItemAnswered,
-                    ]}
-                    onPress={() => {
-                      setShowReviewModal(false);
-                      setCurrentIndex(index);
-                    }}
-                  >
-                    <Text style={styles.reviewItemText}>
-                      Q{index + 1}: {status === 'answered' ? `Selected ${answer.selectedOption}` : 'Not answered'}
-                    </Text>
-                    <Ionicons
-                      name={status === 'answered' ? 'checkmark-circle' : 'ellipse-outline'}
-                      size={20}
-                      color={status === 'answered' ? COLORS.success : COLORS.textSecondary}
-                    />
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-
+            <Text style={styles.modalTitle}>Test Submitted!</Text>
+            {submitStats && (
+              <View style={styles.statsContainer}>
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Total</Text>
+                  <Text style={styles.statValue}>{submitStats.total}</Text>
+                </View>
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Attempt</Text>
+                  <Text style={styles.statValue}>{submitStats.attempted}</Text>
+                </View>
+                <View style={styles.statItem}>
+                  <Text style={styles.statLabel}>Skip</Text>
+                  <Text style={styles.statValue}>{submitStats.skipped}</Text>
+                </View>
+              </View>
+            )}
             <View style={styles.modalButtons}>
               <Button
-                title="Continue Review"
-                onPress={() => setShowReviewModal(false)}
-                variant="outline"
+                title="OK"
+                onPress={handleStatsModalOK}
                 style={styles.modalButton}
-              />
-              <Button
-                title="Submit Test"
-                onPress={() => {
-                  setShowReviewModal(false);
-                  handleSubmit();
-                }}
-                variant="danger"
-                style={styles.modalButton}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Submit Confirmation Modal */}
-      <Modal
-        visible={showSubmitModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => !submitting && setShowSubmitModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <Text style={styles.modalTitle}>Submit Test?</Text>
-            <Text style={styles.modalText}>
-              You have answered {answeredCount} out of {questions.length} questions.
-              {'\n\n'}
-              Are you sure you want to submit the test? You won't be able to change your answers
-              after submission.
-            </Text>
-            <View style={styles.modalButtons}>
-              <Button
-                title="Cancel"
-                onPress={() => setShowSubmitModal(false)}
-                variant="outline"
-                style={styles.modalButton}
-                disabled={submitting}
-              />
-              <Button
-                title="Submit"
-                onPress={handleConfirmSubmit}
-                loading={submitting}
-                variant="danger"
-                style={styles.modalButton}
-                disabled={submitting}
               />
             </View>
           </View>
@@ -724,8 +705,19 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.lg,
     fontWeight: '600',
     color: COLORS.text,
-    marginBottom: SPACING.lg,
+    marginBottom: SPACING.md,
     lineHeight: 24,
+  },
+  questionImageContainer: {
+    marginBottom: SPACING.lg,
+    alignItems: 'center',
+  },
+  questionImage: {
+    width: '100%',
+    maxWidth: '100%',
+    height: 200,
+    borderRadius: 8,
+    backgroundColor: COLORS.background,
   },
   optionsContainer: {
     gap: SPACING.md,
@@ -744,6 +736,25 @@ const styles = StyleSheet.create({
   optionContent: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+  },
+  optionTextContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: SPACING.xs,
+  },
+  optionImageContainer: {
+    marginTop: SPACING.sm,
+    width: '100%',
+    alignItems: 'center',
+  },
+  optionImage: {
+    width: '100%',
+    maxWidth: '100%',
+    height: 150,
+    borderRadius: 8,
+    backgroundColor: COLORS.background,
   },
   optionCircle: {
     width: 24,
@@ -813,37 +824,34 @@ const styles = StyleSheet.create({
     marginBottom: SPACING.lg,
     lineHeight: 22,
   },
-  reviewList: {
-    maxHeight: 300,
-    marginBottom: SPACING.md,
-  },
-  reviewListContent: {
-    gap: SPACING.sm,
-  },
-  reviewItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    padding: SPACING.md,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 8,
-    backgroundColor: COLORS.background,
-  },
-  reviewItemAnswered: {
-    backgroundColor: COLORS.success + '10',
-    borderColor: COLORS.success,
-  },
-  reviewItemText: {
-    fontSize: FONT_SIZES.md,
-    color: COLORS.text,
-    flex: 1,
-  },
   modalButtons: {
     flexDirection: 'row',
     gap: SPACING.md,
   },
   modalButton: {
     flex: 1,
+  },
+  statsContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginVertical: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: COLORS.border,
+  },
+  statItem: {
+    alignItems: 'center',
+    gap: SPACING.xs,
+  },
+  statLabel: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+    fontWeight: '500',
+  },
+  statValue: {
+    fontSize: FONT_SIZES.xxl,
+    fontWeight: 'bold',
+    color: COLORS.primary,
   },
 });

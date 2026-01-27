@@ -29,6 +29,7 @@ export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) =>
   const [loading, setLoading] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
   const [completedAttempt, setCompletedAttempt] = useState<any>(null);
+  const [quizAttempt, setQuizAttempt] = useState<any>(null);
   const [checkingCompletion, setCheckingCompletion] = useState(true);
 
   useEffect(() => {
@@ -41,9 +42,15 @@ export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) =>
       return;
     }
     try {
-      const result = await testAttemptApi.checkTestCompletion(test._id);
-      setIsCompleted(result.isCompleted);
-      setCompletedAttempt(result.attempt);
+      // Check both normal and quiz attempts
+      const [normalResult, quizResult] = await Promise.all([
+        testAttemptApi.checkTestCompletion(test._id, 'normal'),
+        testAttemptApi.checkTestCompletion(test._id, 'quiz'),
+      ]);
+      
+      setIsCompleted(normalResult.isCompleted);
+      setCompletedAttempt(normalResult.attempt);
+      setQuizAttempt(quizResult.attempt);
     } catch (error) {
       console.error('Failed to check completion status:', error);
       setIsCompleted(false);
@@ -191,15 +198,30 @@ export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) =>
       <Card style={styles.marksCard}>
         <Text style={styles.sectionTitle}>Marking Scheme</Text>
         <View style={styles.marksRow}>
-          <Text style={styles.marksLabel}>Correct Answer:</Text>
-          <Text style={styles.marksValue}>+{test.totalMarks / test.totalQuestions} marks</Text>
+          <View style={styles.marksLabelContainer}>
+            <Ionicons name="checkmark-circle" size={18} color={COLORS.success} />
+            <Text style={styles.marksLabel}>Correct Answer:</Text>
+          </View>
+          <Text style={[styles.marksValue, styles.marksValuePositive]}>
+            +{test.correctMark !== undefined ? test.correctMark : (test.totalMarks / test.totalQuestions).toFixed(1)} marks
+          </Text>
         </View>
         <View style={styles.marksRow}>
-          <Text style={styles.marksLabel}>Wrong Answer:</Text>
-          <Text style={styles.marksValue}>Negative marking may apply</Text>
+          <View style={styles.marksLabelContainer}>
+            <Ionicons name="close-circle" size={18} color={COLORS.error} />
+            <Text style={styles.marksLabel}>Wrong Answer:</Text>
+          </View>
+          <Text style={[styles.marksValue, test.negativeMark && test.negativeMark > 0 ? styles.marksValueNegative : styles.marksValueNeutral]}>
+            {test.negativeMark !== undefined && test.negativeMark > 0 
+              ? `-${test.negativeMark} marks` 
+              : 'No negative marking'}
+          </Text>
         </View>
         <View style={styles.marksRow}>
-          <Text style={styles.marksLabel}>Unanswered:</Text>
+          <View style={styles.marksLabelContainer}>
+            <Ionicons name="remove-circle" size={18} color={COLORS.textSecondary} />
+            <Text style={styles.marksLabel}>Unanswered:</Text>
+          </View>
           <Text style={styles.marksValue}>0 marks</Text>
         </View>
       </Card>
@@ -211,31 +233,76 @@ export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) =>
             loading={true}
             disabled={true}
           />
-        ) : isCompleted ? (
+        ) : isCompleted || quizAttempt ? (
           <>
             <View style={styles.completedInfo}>
               <Ionicons name="checkmark-circle" size={24} color={COLORS.success} />
-              <Text style={styles.completedText}>Test Already Completed</Text>
+              <Text style={styles.completedText}>
+                {isCompleted && quizAttempt ? 'Test Completed in Both Modes' : 'Test Already Completed'}
+              </Text>
             </View>
+            
             {completedAttempt && (
-              <View style={styles.scoreInfo}>
-                <Text style={styles.scoreText}>
-                  Score: {completedAttempt.score}/{completedAttempt.totalMarks}
-                </Text>
-                <Text style={styles.accuracyText}>
-                  Accuracy: {completedAttempt.accuracy}%
-                </Text>
-                {completedAttempt.rank && (
-                  <Text style={styles.rankText}>Rank: #{completedAttempt.rank}</Text>
-                )}
-              </View>
+              <Card style={styles.attemptCard}>
+                <View style={styles.attemptHeader}>
+                  <Ionicons name="document-text" size={20} color={COLORS.primary} />
+                  <Text style={styles.attemptTypeText}>Normal Mode</Text>
+                </View>
+                <View style={styles.scoreInfo}>
+                  <Text style={styles.scoreText}>
+                    Score: {completedAttempt.score}/{completedAttempt.totalMarks}
+                  </Text>
+                  <Text style={styles.accuracyText}>
+                    Accuracy: {completedAttempt.accuracy}%
+                  </Text>
+                  {completedAttempt.rank && (
+                    <Text style={styles.rankText}>Rank: #{completedAttempt.rank}</Text>
+                  )}
+                </View>
+                <Button
+                  title="View Normal Results"
+                  onPress={() => navigation.navigate('Result', { attemptId: completedAttempt._id })}
+                  variant="primary"
+                  style={styles.viewResultsButton}
+                />
+              </Card>
             )}
-            <Button
-              title="View Results"
-              onPress={handleViewResults}
-              variant="primary"
-              style={styles.viewResultsButton}
-            />
+            
+            {quizAttempt && (
+              <Card style={styles.attemptCard}>
+                <View style={styles.attemptHeader}>
+                  <Ionicons name="people" size={20} color={COLORS.accent} />
+                  <Text style={styles.attemptTypeText}>Quiz Mode</Text>
+                </View>
+                <View style={styles.scoreInfo}>
+                  <Text style={styles.scoreText}>
+                    Score: {quizAttempt.score}/{quizAttempt.totalMarks}
+                  </Text>
+                  <Text style={styles.accuracyText}>
+                    Accuracy: {quizAttempt.accuracy}%
+                  </Text>
+                  {quizAttempt.rank && (
+                    <Text style={styles.rankText}>Rank: #{quizAttempt.rank}</Text>
+                  )}
+                </View>
+                <Button
+                  title="View Quiz Results"
+                  onPress={() => navigation.navigate('Result', { attemptId: quizAttempt._id })}
+                  variant="outline"
+                  style={styles.viewResultsButton}
+                />
+              </Card>
+            )}
+            
+            {!isCompleted && !quizAttempt && (
+              <Button
+                title={test.isFree ? 'Start Test' : 'Upgrade to Unlock'}
+                onPress={handleStartTest}
+                loading={loading}
+                variant={test.isFree ? 'primary' : 'outline'}
+                disabled={!test.isFree}
+              />
+            )}
           </>
         ) : (
           <Button
@@ -303,9 +370,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginBottom: SPACING.md,
+    paddingVertical: SPACING.xs,
+  },
+  infoIconContainer: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.primary + '15',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: SPACING.md,
   },
   infoContent: {
-    marginLeft: SPACING.md,
     flex: 1,
   },
   infoLabel: {
@@ -342,7 +418,15 @@ const styles = StyleSheet.create({
   marksRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: SPACING.sm,
+    paddingVertical: SPACING.xs,
+  },
+  marksLabelContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    flex: 1,
   },
   marksLabel: {
     fontSize: FONT_SIZES.md,
@@ -352,6 +436,15 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.md,
     fontWeight: '600',
     color: COLORS.primary,
+  },
+  marksValuePositive: {
+    color: COLORS.success,
+  },
+  marksValueNegative: {
+    color: COLORS.error,
+  },
+  marksValueNeutral: {
+    color: COLORS.textSecondary,
   },
   buttonContainer: {
     padding: SPACING.lg,
@@ -372,6 +465,41 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: COLORS.success,
   },
+  attemptCard: {
+    marginBottom: SPACING.md,
+  },
+  normalAttemptCard: {
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.primary,
+  },
+  quizAttemptCard: {
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.accent,
+  },
+  attemptHeader: {
+    marginBottom: SPACING.md,
+  },
+  attemptTypeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs,
+    backgroundColor: COLORS.primary + '15',
+    borderRadius: 8,
+    alignSelf: 'flex-start',
+  },
+  quizBadge: {
+    backgroundColor: COLORS.accent + '15',
+  },
+  attemptTypeText: {
+    fontSize: FONT_SIZES.sm,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  quizAttemptTypeText: {
+    color: COLORS.accent,
+  },
   scoreInfo: {
     alignItems: 'center',
     marginBottom: SPACING.md,
@@ -379,11 +507,38 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.background,
     borderRadius: 8,
   },
+  scoreRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
   scoreText: {
-    fontSize: FONT_SIZES.lg,
-    fontWeight: '600',
+    fontSize: FONT_SIZES.xxl,
+    fontWeight: 'bold',
     color: COLORS.primary,
-    marginBottom: SPACING.xs,
+  },
+  quizScoreText: {
+    color: COLORS.accent,
+  },
+  metricRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: SPACING.lg,
+    width: '100%',
+  },
+  metricItem: {
+    alignItems: 'center',
+    gap: SPACING.xs / 2,
+  },
+  metricText: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  metricLabel: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
   },
   accuracyText: {
     fontSize: FONT_SIZES.md,

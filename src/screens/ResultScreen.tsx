@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView, StatusBar } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, SafeAreaView, StatusBar, Modal } from 'react-native';
 import { Card } from '../components/Card';
 import { Loading } from '../components/Loading';
 import { Button } from '../components/Button';
@@ -31,13 +31,17 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
   const { attemptId } = route.params;
   const [result, setResult] = useState<TestAttemptDetails | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mainTab, setMainTab] = useState<'results' | 'solutions'>('results');
   const [activeTab, setActiveTab] = useState<SolutionTab>('all');
   const [showSolutions, setShowSolutions] = useState<Map<string, boolean>>(new Map());
   const [language, setLanguage] = useState<'english' | 'hindi'>('english');
+  const [showSidebar, setShowSidebar] = useState(false);
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [totalAttempts, setTotalAttempts] = useState(0);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [userRankData, setUserRankData] = useState<any>(null);
   const questionsScrollRef = useRef<ScrollView>(null);
   const questionRefs = useRef<Map<string, number>>(new Map());
   const solutionRefs = useRef<Map<string, any>>(new Map());
@@ -45,6 +49,11 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
   useEffect(() => {
     loadResult();
   }, [attemptId]);
+
+  // Reset current question index when tab changes
+  useEffect(() => {
+    setCurrentQuestionIndex(0);
+  }, [activeTab]);
 
   const loadResult = async () => {
     try {
@@ -84,26 +93,42 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
       
       setResult(data);
       
-      // Load leaderboard if testId is available (silently fail if not available)
+      // Load leaderboard if testId is available
       // testId can be a string or an object (when populated)
+      // For quiz attempts, testId might be null (custom quizzes), so skip leaderboard
       let testId: string | undefined;
+      
+      // Try multiple ways to extract testId
       if (data?.attempt?.testId) {
-        if (typeof data.attempt.testId === 'string') {
+        if (typeof data.attempt.testId === 'string' && data.attempt.testId.trim() !== '') {
           testId = data.attempt.testId;
         } else if (data.attempt.testId._id) {
-          testId = data.attempt.testId._id;
-        } else if (data.attempt.test?._id) {
-          testId = data.attempt.test._id;
+          testId = data.attempt.testId._id.toString();
+        } else if (data.attempt.testId.toString && data.attempt.testId.toString().length > 0) {
+          testId = data.attempt.testId.toString();
         }
       }
       
-      console.log('TestId extracted:', testId);
+      // Fallback: try test object
+      if (!testId && data?.attempt?.test?._id) {
+        testId = data.attempt.test._id.toString();
+      }
       
-      if (testId) {
+      // For quiz attempts with null testId (custom quizzes), don't load leaderboard
+      // Only load if we have a valid testId
+      console.log('TestId extracted:', testId);
+      console.log('Is quiz attempt:', data?.attempt?.quizRoomId != null);
+      
+      if (testId && testId !== 'null' && testId !== 'undefined') {
         // Load leaderboard in background, don't block UI
-        loadLeaderboard(testId).catch(() => {
-          // Silently fail - leaderboard is optional
+        loadLeaderboard(testId).catch((error) => {
+          // Log error but don't block UI - leaderboard is optional
+          console.error('Failed to load leaderboard (non-blocking):', error);
         });
+      } else {
+        console.log('Skipping leaderboard load: testId not available (may be custom quiz)');
+        setLeaderboard([]);
+        setTotalAttempts(0);
       }
     } catch (error: any) {
       console.error('❌ FAILED TO LOAD RESULT');
@@ -118,7 +143,8 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
   };
 
   const loadLeaderboard = async (testId: string) => {
-    if (!testId) {
+    if (!testId || testId === 'null' || testId === 'undefined') {
+      console.log('Invalid testId for leaderboard:', testId);
       setLeaderboard([]);
       setTotalAttempts(0);
       return;
@@ -126,11 +152,53 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
     
     setLoadingLeaderboard(true);
     try {
+      console.log('Loading leaderboard for testId:', testId);
       const response = await analyticsApi.getTestLeaderboard(testId, { limit: 50 });
-      setLeaderboard(response?.leaderboard || []);
+      console.log('Leaderboard response:', response);
+      
+      // Ensure leaderboard entries have proper user structure
+      const validLeaderboard = (response?.leaderboard || []).filter(
+        (entry) => {
+          // Check if entry has user object with name or email
+          if (entry.user && (entry.user.name || entry.user.email)) {
+            return true;
+          }
+          // Fallback: check if entry has name/email directly (backward compatibility)
+          if (entry.name || entry.email) {
+            return true;
+          }
+          return false;
+        }
+      ).map((entry) => {
+        // Normalize entry structure - ensure user object exists
+        if (!entry.user && (entry.name || entry.email)) {
+          return {
+            ...entry,
+            user: {
+              _id: entry.userId || entry.user?._id || '',
+              name: entry.name || entry.user?.name || 'Unknown User',
+              email: entry.email || entry.user?.email || '',
+            },
+          };
+        }
+        return entry;
+      });
+      
+      console.log('Valid leaderboard entries:', validLeaderboard.length);
+      setLeaderboard(validLeaderboard);
       setTotalAttempts(response?.pagination?.total || 0);
+      
+      // Store userRank if available
+      if (response?.userRank) {
+        setUserRankData(response.userRank);
+        console.log('User rank data:', response.userRank);
+      } else {
+        setUserRankData(null);
+      }
     } catch (error: any) {
       console.error('Failed to load leaderboard:', error);
+      console.error('Error response:', error.response?.data);
+      console.error('Error message:', error.message);
       setLeaderboard([]);
       setTotalAttempts(0);
     } finally {
@@ -216,6 +284,9 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
     ? ((attempt.score / attempt.totalMarks) * 100).toFixed(1)
     : '0';
 
+  // Check if this is a quiz attempt
+  const isQuizAttempt = attempt.quizRoomId != null;
+
   // Filter questions based on active tab
   const getFilteredQuestions = () => {
     if (!questions) return [];
@@ -248,35 +319,24 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
     return 'unattempted';
   };
 
-  // Navigate to specific question
-  const scrollToQuestion = (questionId: string) => {
-    // First, ensure the question is visible by setting the correct tab
-    const targetQuestion = questions?.find((q) => q.question._id === questionId);
-    if (targetQuestion) {
-      const status = getQuestionStatus(targetQuestion);
-      if (status === 'correct' && activeTab !== 'correct') {
-        setActiveTab('correct');
-      } else if (status === 'incorrect' && activeTab !== 'incorrect') {
-        setActiveTab('incorrect');
-      } else if (status === 'unattempted' && activeTab !== 'unattempted') {
-        setActiveTab('unattempted');
-      } else if (activeTab !== 'all') {
-        setActiveTab('all');
-      }
+  // Navigate to specific question by index
+  const navigateToQuestion = (index: number) => {
+    if (index >= 0 && index < filteredQuestions.length) {
+      setCurrentQuestionIndex(index);
+      setShowSidebar(false);
     }
-    
-    // Scroll to question after tab change
-    setTimeout(() => {
-      const currentFiltered = getFilteredQuestions();
-      const questionIndex = currentFiltered.findIndex((q) => q.question._id === questionId);
-      if (questionIndex >= 0 && questionsScrollRef.current) {
-        // Scroll to the question (approximate position)
-        questionsScrollRef.current.scrollTo({
-          y: questionIndex * 500, // Approximate height per question
-          animated: true,
-        });
-      }
-    }, 300);
+  };
+
+  const handleNextQuestion = () => {
+    if (currentQuestionIndex < filteredQuestions.length - 1) {
+      setCurrentQuestionIndex(currentQuestionIndex + 1);
+    }
+  };
+
+  const handlePreviousQuestion = () => {
+    if (currentQuestionIndex > 0) {
+      setCurrentQuestionIndex(currentQuestionIndex - 1);
+    }
   };
 
   // Chart data
@@ -332,7 +392,7 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} />
-      <ScrollView style={styles.container}>
+      <View style={styles.container}>
         <View style={styles.header}>
           <View style={styles.headerContent}>
             <View style={styles.headerLeft}>
@@ -340,35 +400,89 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                 <Ionicons name="trophy" size={24} color={COLORS.primary} />
               </View>
               <View style={styles.headerTextContainer}>
-                <Text style={styles.headerLabel}>Test Results</Text>
+                <View style={styles.headerTitleRow}>
+                  <Text style={styles.headerLabel}>Test Results</Text>
+                  {isQuizAttempt ? (
+                    <View style={styles.quizBadge}>
+                      <Ionicons name="people" size={14} color={COLORS.accent} />
+                      <Text style={styles.quizBadgeText}>Quiz Mode</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.normalBadge}>
+                      <Ionicons name="document-text" size={14} color={COLORS.primary} />
+                      <Text style={styles.normalBadgeText}>Normal Mode</Text>
+                    </View>
+                  )}
+                </View>
                 <Text style={styles.headerTitle} numberOfLines={1}>
                   {getTestName()}
                 </Text>
               </View>
             </View>
-            <TouchableOpacity
-              onPress={() => setLanguage(language === 'english' ? 'hindi' : 'english')}
-              style={[
-                styles.languageButton,
-                language === 'hindi' && styles.languageButtonActive
-              ]}
-            >
-              <Ionicons 
-                name="language" 
-                size={18} 
-                color={language === 'hindi' ? COLORS.white : COLORS.primary} 
-              />
-              <Text style={[
-                styles.languageButtonText,
-                language === 'hindi' && styles.languageButtonTextActive
-              ]}>
-                {language === 'english' ? 'EN' : 'HI'}
-              </Text>
-            </TouchableOpacity>
+            {mainTab === 'solutions' && (
+              <TouchableOpacity
+                onPress={() => setLanguage(language === 'english' ? 'hindi' : 'english')}
+                style={[
+                  styles.languageButton,
+                  language === 'hindi' && styles.languageButtonActive
+                ]}
+              >
+                <Ionicons 
+                  name="language" 
+                  size={18} 
+                  color={language === 'hindi' ? COLORS.white : COLORS.primary} 
+                />
+                <Text style={[
+                  styles.languageButtonText,
+                  language === 'hindi' && styles.languageButtonTextActive
+                ]}>
+                  {language === 'english' ? 'EN' : 'HI'}
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
-      {/* Score Card */}
+        {/* Main Tabs */}
+        <View style={styles.mainTabsContainer}>
+          <TouchableOpacity
+            style={[styles.mainTab, mainTab === 'results' && styles.mainTabActive]}
+            onPress={() => setMainTab('results')}
+          >
+            <Ionicons 
+              name="stats-chart" 
+              size={20} 
+              color={mainTab === 'results' ? COLORS.primary : COLORS.textSecondary} 
+            />
+            <Text style={[
+              styles.mainTabText,
+              mainTab === 'results' && styles.mainTabTextActive
+            ]}>
+              Results
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.mainTab, mainTab === 'solutions' && styles.mainTabActive]}
+            onPress={() => setMainTab('solutions')}
+          >
+            <Ionicons 
+              name="document-text" 
+              size={20} 
+              color={mainTab === 'solutions' ? COLORS.primary : COLORS.textSecondary} 
+            />
+            <Text style={[
+              styles.mainTabText,
+              mainTab === 'solutions' && styles.mainTabTextActive
+            ]}>
+              Solutions
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView style={styles.contentScroll} showsVerticalScrollIndicator={true}>
+          {mainTab === 'results' ? (
+            <>
+              {/* Score Card */}
       <Card style={styles.scoreCard}>
         <View style={styles.scoreContainer}>
           <Text style={styles.scoreLabel}>Your Score</Text>
@@ -446,6 +560,43 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
         />
       </Card>
 
+      {/* User's Rank Card */}
+      {userRankData && (
+        <Card style={styles.userRankCard}>
+          <View style={styles.userRankHeader}>
+            <Ionicons name="trophy" size={24} color={COLORS.accent} />
+            <Text style={styles.userRankTitle}>Your Rank</Text>
+          </View>
+          <View style={styles.userRankContent}>
+            <View style={styles.userRankMain}>
+              <Text style={styles.userRankNumber}>#{userRankData.rank}</Text>
+              <Text style={styles.userRankOutOf}>
+                out of {userRankData.totalParticipants} participants
+              </Text>
+            </View>
+            <View style={styles.userRankStats}>
+              <View style={styles.userRankStatItem}>
+                <Ionicons name="stats-chart" size={18} color={COLORS.primary} />
+                <Text style={styles.userRankStatValue}>Top {userRankData.percentile}%</Text>
+                <Text style={styles.userRankStatLabel}>Percentile</Text>
+              </View>
+              <View style={styles.userRankStatItem}>
+                <Ionicons name="trophy" size={18} color={COLORS.accent} />
+                <Text style={styles.userRankStatValue}>
+                  {userRankData.score}/{userRankData.totalMarks}
+                </Text>
+                <Text style={styles.userRankStatLabel}>Score</Text>
+              </View>
+              <View style={styles.userRankStatItem}>
+                <Ionicons name="checkmark-circle" size={18} color={COLORS.success} />
+                <Text style={styles.userRankStatValue}>{userRankData.accuracy}%</Text>
+                <Text style={styles.userRankStatLabel}>Accuracy</Text>
+              </View>
+            </View>
+          </View>
+        </Card>
+      )}
+
       {/* Leaderboard Section */}
       <Card style={styles.leaderboardCard}>
         <View style={styles.leaderboardHeader}>
@@ -482,6 +633,7 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                         { bg: '#C0C0C0', border: '#808080' }, // Silver
                         { bg: '#CD7F32', border: '#8B4513' }, // Bronze
                       ];
+                      const userName = entry.user?.name || entry.user?.email || 'Unknown User';
                       return (
                         <View
                           key={entry.rank}
@@ -495,7 +647,7 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                           </View>
                           <Text style={styles.topThreeRank}>#{entry.rank}</Text>
                           <Text style={styles.topThreeName} numberOfLines={1}>
-                            {entry.user.name}
+                            {userName}
                           </Text>
                           <Text style={styles.topThreeScore}>
                             {entry.score}/{entry.totalMarks}
@@ -511,27 +663,46 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                 {leaderboard.length > 3 && (
                   <View style={styles.leaderboardList}>
                     <Text style={styles.listHeader}>Top 40</Text>
-                    {leaderboard.slice(3, Math.min(43, leaderboard.length)).map((entry) => (
-                      <View key={entry.rank} style={styles.leaderboardItem}>
-                        <View style={styles.rankBadge}>
-                          <Text style={styles.rankText}>#{entry.rank}</Text>
+                    {leaderboard.slice(3, Math.min(43, leaderboard.length)).map((entry) => {
+                      const userName = entry.user?.name || entry.user?.email || 'Unknown User';
+                      const userEmail = entry.user?.email || '';
+                      // Check if this is the current user's entry (compare with userRankData)
+                      const isCurrentUser = userRankData && userRankData.rank === entry.rank;
+                      return (
+                        <View 
+                          key={entry.rank} 
+                          style={[
+                            styles.leaderboardItem,
+                            isCurrentUser && styles.currentUserLeaderboardItem
+                          ]}
+                        >
+                          <View style={styles.rankBadge}>
+                            {isCurrentUser ? (
+                              <Ionicons name="person" size={16} color={COLORS.accent} />
+                            ) : null}
+                            <Text style={[styles.rankText, isCurrentUser && styles.currentUserRankText]}>
+                              #{entry.rank}
+                            </Text>
+                          </View>
+                          <View style={styles.userInfo}>
+                            <Text style={[styles.userName, isCurrentUser && styles.currentUserName]} numberOfLines={1}>
+                              {userName} {isCurrentUser && <Text style={styles.youBadge}>(You)</Text>}
+                            </Text>
+                            {userEmail ? (
+                              <Text style={styles.userEmail} numberOfLines={1}>
+                                {userEmail}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <View style={styles.scoreInfo}>
+                            <Text style={styles.scoreText}>
+                              {entry.score}/{entry.totalMarks}
+                            </Text>
+                            <Text style={styles.accuracyText}>{entry.accuracy}%</Text>
+                          </View>
                         </View>
-                        <View style={styles.userInfo}>
-                          <Text style={styles.userName} numberOfLines={1}>
-                            {entry.user.name}
-                          </Text>
-                          <Text style={styles.userEmail} numberOfLines={1}>
-                            {entry.user.email}
-                          </Text>
-                        </View>
-                        <View style={styles.scoreInfo}>
-                          <Text style={styles.scoreText}>
-                            {entry.score}/{entry.totalMarks}
-                          </Text>
-                          <Text style={styles.accuracyText}>{entry.accuracy}%</Text>
-                        </View>
-                      </View>
-                    ))}
+                      );
+                    })}
                   </View>
                 )}
 
@@ -569,76 +740,21 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
           </View>
         )}
       </Card>
+            </>
+          ) : (
+            <>
+              {/* Solutions Section */}
+              <Card style={styles.solutionsCard}>
+        <View style={styles.solutionsHeader}>
+          <Text style={styles.sectionTitle}>Solutions</Text>
+          <TouchableOpacity
+            style={styles.sidebarButton}
+            onPress={() => setShowSidebar(true)}
+          >
+            <Ionicons name="list" size={24} color={COLORS.primary} />
+          </TouchableOpacity>
+        </View>
 
-      {/* Solutions Section */}
-      <Card style={styles.solutionsCard}>
-        <Text style={styles.sectionTitle}>Solutions</Text>
-        
-        {/* Question Numbers Navigation */}
-        {questions && questions.length > 0 && (
-          <View style={styles.questionNumbersContainer}>
-            <Text style={styles.questionNumbersLabel}>Question Numbers:</Text>
-            <ScrollView 
-              horizontal 
-              showsHorizontalScrollIndicator={false}
-              style={styles.questionNumbersScroll}
-              contentContainerStyle={styles.questionNumbersContent}
-            >
-              {questions.map((item, index) => {
-                const status = getQuestionStatus(item);
-                const questionNumber = index + 1;
-                
-                return (
-                  <TouchableOpacity
-                    key={item.question._id}
-                    style={[
-                      styles.questionNumberBadge,
-                      status === 'correct' && styles.questionNumberCorrect,
-                      status === 'incorrect' && styles.questionNumberIncorrect,
-                      status === 'unattempted' && styles.questionNumberUnattempted,
-                    ]}
-                    onPress={() => {
-                      // Filter to show this question
-                      if (status === 'correct') setActiveTab('correct');
-                      else if (status === 'incorrect') setActiveTab('incorrect');
-                      else if (status === 'unattempted') setActiveTab('unattempted');
-                      else setActiveTab('all');
-                      
-                      // Scroll to question after a short delay
-                      setTimeout(() => {
-                        scrollToQuestion(item.question._id);
-                      }, 100);
-                    }}
-                  >
-                    <Text style={[
-                      styles.questionNumberText,
-                      status === 'correct' && styles.questionNumberTextCorrect,
-                      status === 'incorrect' && styles.questionNumberTextIncorrect,
-                      status === 'unattempted' && styles.questionNumberTextUnattempted,
-                    ]}>
-                      {questionNumber}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-            <View style={styles.legendContainer}>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendColor, { backgroundColor: COLORS.success }]} />
-                <Text style={styles.legendText}>Correct</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendColor, { backgroundColor: COLORS.error }]} />
-                <Text style={styles.legendText}>Wrong</Text>
-              </View>
-              <View style={styles.legendItem}>
-                <View style={[styles.legendColor, { backgroundColor: COLORS.warning }]} />
-                <Text style={styles.legendText}>Unattempted</Text>
-              </View>
-            </View>
-          </View>
-        )}
-        
         {/* Tabs */}
         <View style={styles.tabsContainer}>
           <TouchableOpacity
@@ -675,32 +791,22 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
           </TouchableOpacity>
         </View>
 
-        {/* Questions List */}
-        <ScrollView 
-          ref={questionsScrollRef}
-          style={styles.questionsList}
-          contentContainerStyle={styles.questionsListContent}
-          showsVerticalScrollIndicator={true}
-          nestedScrollEnabled={true}
-        >
-          {filteredQuestions.length > 0 ? (
-            filteredQuestions.map((item, index) => {
-              const question = item.question;
-              const answer = item.answer;
+        {/* Single Question View */}
+        {filteredQuestions.length > 0 ? (
+          <View style={styles.singleQuestionContainer}>
+            {(() => {
+              const currentItem = filteredQuestions[currentQuestionIndex];
+              const question = currentItem.question;
+              const answer = currentItem.answer;
               const questionNumber = questions.findIndex((q) => q.question._id === question._id) + 1;
+              const status = getQuestionStatus(currentItem);
 
               return (
-                <Card 
-                  key={question._id} 
-                  style={styles.questionCard}
-                  onLayout={(event) => {
-                    // Store question position for scrolling
-                    const { y } = event.nativeEvent.layout;
-                    questionRefs.current.set(question._id, y);
-                  }}
-                >
+                <Card style={styles.questionCard}>
                   <View style={styles.questionHeader}>
-                    <Text style={styles.questionNumber}>Question {questionNumber}</Text>
+                    <Text style={styles.questionNumber}>
+                      Question {currentQuestionIndex + 1} of {filteredQuestions.length}
+                    </Text>
                     <View style={styles.questionMarks}>
                       <Text style={styles.marksText}>
                         Marks: +{question.marks} / -{question.negativeMarks}
@@ -728,7 +834,6 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                       const optionKey = option as 'A' | 'B' | 'C' | 'D';
                       const hindiOptionKey = `${option}Hindi` as 'AHindi' | 'BHindi' | 'CHindi' | 'DHindi';
                       
-                      // Get option text based on language
                       const optionText = language === 'hindi' && question.options[hindiOptionKey]
                         ? question.options[hindiOptionKey]
                         : question.options[optionKey];
@@ -736,7 +841,7 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                       return (
                         <View
                           key={option}
-                          style={getOptionStyle(option, item)}
+                          style={getOptionStyle(option, currentItem)}
                         >
                           <View style={styles.optionHeader}>
                             <Text style={styles.optionLabel}>{option}.</Text>
@@ -771,29 +876,9 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                         {question.correctOption}
                       </Text>
                     </View>
-                    <View style={styles.answerRow}>
-                      <Text style={styles.answerLabel}>Marks Obtained:</Text>
-                      <Text style={[
-                        styles.answerValue,
-                        answer.marksObtained > 0 ? styles.answerCorrect : styles.answerIncorrect
-                      ]}>
-                        {answer.marksObtained > 0 ? '+' : ''}{answer.marksObtained}
-                      </Text>
-                    </View>
                   </View>
 
-                  {question.explanation && (
-                    <View style={styles.explanationContainer}>
-                      <Text style={styles.explanationLabel}>Explanation:</Text>
-                      <Text style={styles.explanationText}>
-                        {language === 'hindi' && question.explanationHindi
-                          ? question.explanationHindi
-                          : question.explanation}
-                      </Text>
-                    </View>
-                  )}
-                  
-                  {/* Solution Button - Always show */}
+                  {/* Solution Button */}
                   <View style={styles.solutionContainer}>
                     {question.solution ? (
                       <>
@@ -803,33 +888,6 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                             const newMap = new Map(showSolutions);
                             newMap.set(question._id, !isCurrentlyShown);
                             setShowSolutions(newMap);
-                            
-                            // Auto-scroll to show full solution after expanding
-                            if (!isCurrentlyShown) {
-                              // Wait for solution to render, then scroll
-                              setTimeout(() => {
-                                const questionIndex = filteredQuestions.findIndex((q) => q.question._id === question._id);
-                                if (questionIndex >= 0 && questionsScrollRef.current) {
-                                  // Calculate scroll position - each question card is approximately 500-600px
-                                  // When solution expands, add extra space
-                                  const baseScroll = questionIndex * 550;
-                                  questionsScrollRef.current.scrollTo({
-                                    y: baseScroll,
-                                    animated: true,
-                                  });
-                                  
-                                  // Additional scroll after solution renders to ensure full visibility
-                                  setTimeout(() => {
-                                    // Scroll to end of solution to ensure it's fully visible
-                                    const solutionHeight = solutionRefs.current.get(question._id) || 250;
-                                    questionsScrollRef.current?.scrollTo({
-                                      y: baseScroll + Math.min(solutionHeight, 200), // Scroll to show solution
-                                      animated: true,
-                                    });
-                                  }, 500);
-                                }
-                              }, 200);
-                            }
                           }}
                           style={[
                             styles.solutionButton,
@@ -850,26 +908,7 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                         </TouchableOpacity>
                         
                         {showSolutions.get(question._id) && (
-                          <View 
-                            style={styles.solutionContent}
-                            onLayout={(event) => {
-                              // Store solution height for scrolling calculations
-                              const { height } = event.nativeEvent.layout;
-                              solutionRefs.current.set(question._id, height);
-                              
-                              // Scroll to ensure solution is fully visible
-                              setTimeout(() => {
-                                const questionY = questionRefs.current.get(question._id);
-                                if (questionY !== undefined && questionsScrollRef.current) {
-                                  // Scroll to show solution with proper offset
-                                  questionsScrollRef.current.scrollTo({
-                                    y: Math.max(0, questionY - 80),
-                                    animated: true,
-                                  });
-                                }
-                              }, 150);
-                            }}
-                          >
+                          <View style={styles.solutionContent}>
                             <View style={styles.solutionHeader}>
                               <Ionicons name="bulb-outline" size={20} color={COLORS.secondary} />
                               <Text style={styles.solutionLabel}>Detailed Solution</Text>
@@ -894,20 +933,148 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
                   </View>
                 </Card>
               );
-            })
-          ) : (
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyText}>No questions found in this category</Text>
-            </View>
-          )}
-        </ScrollView>
-      </Card>
+            })()}
 
-      {/* Action Buttons */}
-      <View style={styles.buttonContainer}>
-        <Button title="Go to Home" onPress={handleGoHome} style={styles.button} />
+            {/* Navigation Buttons */}
+            <View style={styles.questionNavigation}>
+              <TouchableOpacity
+                style={[
+                  styles.navButton,
+                  currentQuestionIndex === 0 && styles.navButtonDisabled
+                ]}
+                onPress={handlePreviousQuestion}
+                disabled={currentQuestionIndex === 0}
+              >
+                <Ionicons 
+                  name="chevron-back" 
+                  size={20} 
+                  color={currentQuestionIndex === 0 ? COLORS.textSecondary : COLORS.primary} 
+                />
+                <Text style={[
+                  styles.navButtonText,
+                  currentQuestionIndex === 0 && styles.navButtonTextDisabled
+                ]}>
+                  Previous
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[
+                  styles.navButton,
+                  currentQuestionIndex === filteredQuestions.length - 1 && styles.navButtonDisabled
+                ]}
+                onPress={handleNextQuestion}
+                disabled={currentQuestionIndex === filteredQuestions.length - 1}
+              >
+                <Text style={[
+                  styles.navButtonText,
+                  currentQuestionIndex === filteredQuestions.length - 1 && styles.navButtonTextDisabled
+                ]}>
+                  Next
+                </Text>
+                <Ionicons 
+                  name="chevron-forward" 
+                  size={20} 
+                  color={currentQuestionIndex === filteredQuestions.length - 1 ? COLORS.textSecondary : COLORS.primary} 
+                />
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : (
+          <View style={styles.emptyContainer}>
+            <Text style={styles.emptyText}>No questions found in this category</Text>
+          </View>
+        )}
+      </Card>
+            </>
+          )}
+
+      {/* Sidebar Modal */}
+      <Modal
+        visible={showSidebar}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowSidebar(false)}
+      >
+        <View style={styles.sidebarOverlay}>
+          <View style={styles.sidebarContent}>
+            <View style={styles.sidebarHeader}>
+              <Text style={styles.sidebarTitle}>Questions</Text>
+              <TouchableOpacity
+                style={styles.sidebarCloseButton}
+                onPress={() => setShowSidebar(false)}
+              >
+                <Ionicons name="close" size={24} color={COLORS.text} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.sidebarList}>
+              {questions.map((item, index) => {
+                const status = getQuestionStatus(item);
+                const questionNumber = index + 1;
+                const filteredIndex = filteredQuestions.findIndex(
+                  (q) => q.question._id === item.question._id
+                );
+                const isActive = filteredIndex === currentQuestionIndex && 
+                                filteredQuestions.length > 0 &&
+                                filteredQuestions[filteredIndex]?.question._id === item.question._id;
+                
+                return (
+                  <TouchableOpacity
+                    key={item.question._id}
+                    style={[
+                      styles.sidebarItem,
+                      status === 'correct' && styles.sidebarItemCorrect,
+                      status === 'incorrect' && styles.sidebarItemIncorrect,
+                      status === 'unattempted' && styles.sidebarItemUnattempted,
+                      isActive && styles.sidebarItemActive,
+                    ]}
+                    onPress={() => {
+                      if (filteredIndex >= 0) {
+                        navigateToQuestion(filteredIndex);
+                      } else {
+                        // Switch to appropriate tab first
+                        if (status === 'correct') setActiveTab('correct');
+                        else if (status === 'incorrect') setActiveTab('incorrect');
+                        else if (status === 'unattempted') setActiveTab('unattempted');
+                        else setActiveTab('all');
+                        // After tab change, navigate to question
+                        setTimeout(() => {
+                          const newFiltered = getFilteredQuestions();
+                          const newIndex = newFiltered.findIndex(
+                            (q) => q.question._id === item.question._id
+                          );
+                          if (newIndex >= 0) {
+                            navigateToQuestion(newIndex);
+                          }
+                        }, 100);
+                      }
+                    }}
+                  >
+                    <Text style={[
+                      styles.sidebarItemText,
+                      status === 'correct' && styles.sidebarItemTextCorrect,
+                      status === 'incorrect' && styles.sidebarItemTextIncorrect,
+                      status === 'unattempted' && styles.sidebarItemTextUnattempted,
+                      isActive && styles.sidebarItemTextActive,
+                    ]}>
+                      Q{questionNumber}
+                    </Text>
+                    {isActive && (
+                      <Ionicons name="checkmark" size={16} color={COLORS.primary} />
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+          {/* Action Buttons */}
+          <View style={styles.buttonContainer}>
+            <Button title="Go to Home" onPress={handleGoHome} style={styles.button} />
+          </View>
+        </ScrollView>
       </View>
-      </ScrollView>
     </SafeAreaView>
   );
 };
@@ -920,6 +1087,37 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
+  },
+  contentScroll: {
+    flex: 1,
+  },
+  mainTabsContainer: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.white,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    paddingHorizontal: SPACING.md,
+  },
+  mainTab: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: SPACING.md,
+    gap: SPACING.xs,
+    borderBottomWidth: 2,
+    borderBottomColor: 'transparent',
+  },
+  mainTabActive: {
+    borderBottomColor: COLORS.primary,
+  },
+  mainTabText: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  mainTabTextActive: {
+    color: COLORS.primary,
   },
   header: {
     backgroundColor: COLORS.white,
@@ -956,6 +1154,12 @@ const styles = StyleSheet.create({
   headerTextContainer: {
     flex: 1,
   },
+  headerTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.xs,
+  },
   headerLabel: {
     fontSize: FONT_SIZES.sm,
     color: COLORS.textSecondary,
@@ -966,6 +1170,34 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.lg,
     fontWeight: 'bold',
     color: COLORS.text,
+  },
+  quizBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.accent + '15',
+    paddingHorizontal: SPACING.xs,
+    paddingVertical: 2,
+    borderRadius: 8,
+    gap: SPACING.xs / 2,
+  },
+  quizBadgeText: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.accent,
+    fontWeight: '600',
+  },
+  normalBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primary + '15',
+    paddingHorizontal: SPACING.xs,
+    paddingVertical: 2,
+    borderRadius: 8,
+    gap: SPACING.xs / 2,
+  },
+  normalBadgeText: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.primary,
+    fontWeight: '600',
   },
   title: {
     fontSize: FONT_SIZES.xxxl,
@@ -1091,6 +1323,127 @@ const styles = StyleSheet.create({
   solutionsCard: {
     marginHorizontal: SPACING.lg,
     marginBottom: SPACING.lg,
+  },
+  solutionsHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+  },
+  sidebarButton: {
+    padding: SPACING.xs,
+  },
+  singleQuestionContainer: {
+    marginTop: SPACING.md,
+  },
+  questionNavigation: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: SPACING.md,
+    gap: SPACING.md,
+  },
+  navButton: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    borderRadius: 12,
+    backgroundColor: COLORS.background,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: SPACING.xs,
+  },
+  navButtonDisabled: {
+    opacity: 0.5,
+  },
+  navButtonText: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.primary,
+  },
+  navButtonTextDisabled: {
+    color: COLORS.textSecondary,
+  },
+  sidebarOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
+    flexDirection: 'row',
+  },
+  sidebarContent: {
+    width: 280,
+    backgroundColor: COLORS.white,
+    paddingTop: SPACING.xl,
+  },
+  sidebarHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: SPACING.lg,
+    paddingBottom: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    marginBottom: SPACING.md,
+  },
+  sidebarTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: 'bold',
+    color: COLORS.text,
+  },
+  sidebarCloseButton: {
+    padding: SPACING.xs,
+  },
+  sidebarList: {
+    flex: 1,
+    paddingHorizontal: SPACING.md,
+  },
+  sidebarItem: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: SPACING.md,
+    paddingHorizontal: SPACING.md,
+    marginBottom: SPACING.xs,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.background,
+  },
+  sidebarItemCorrect: {
+    borderColor: COLORS.success,
+    backgroundColor: COLORS.success + '10',
+  },
+  sidebarItemIncorrect: {
+    borderColor: COLORS.error,
+    backgroundColor: COLORS.error + '10',
+  },
+  sidebarItemUnattempted: {
+    borderColor: COLORS.warning,
+    backgroundColor: COLORS.warning + '10',
+  },
+  sidebarItemActive: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primary + '20',
+    borderWidth: 2,
+  },
+  sidebarItemText: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  sidebarItemTextCorrect: {
+    color: COLORS.success,
+  },
+  sidebarItemTextIncorrect: {
+    color: COLORS.error,
+  },
+  sidebarItemTextUnattempted: {
+    color: COLORS.warning,
+  },
+  sidebarItemTextActive: {
+    color: COLORS.primary,
+    fontWeight: 'bold',
   },
   questionNumbersContainer: {
     marginBottom: SPACING.lg,
@@ -1406,6 +1759,64 @@ const styles = StyleSheet.create({
   button: {
     marginBottom: 0,
   },
+  userRankCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.primary + '08',
+    borderWidth: 2,
+    borderColor: COLORS.accent + '40',
+  },
+  userRankHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  userRankTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: 'bold',
+    color: COLORS.text,
+  },
+  userRankContent: {
+    alignItems: 'center',
+  },
+  userRankMain: {
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+  },
+  userRankNumber: {
+    fontSize: FONT_SIZES.xxxl,
+    fontWeight: 'bold',
+    color: COLORS.accent,
+    marginBottom: SPACING.xs,
+  },
+  userRankOutOf: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.textSecondary,
+  },
+  userRankStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    width: '100%',
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  userRankStatItem: {
+    alignItems: 'center',
+    gap: SPACING.xs / 2,
+    flex: 1,
+  },
+  userRankStatValue: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginTop: SPACING.xs / 2,
+  },
+  userRankStatLabel: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
+  },
   leaderboardCard: {
     marginBottom: SPACING.md,
   },
@@ -1501,11 +1912,31 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primary + '20',
     justifyContent: 'center',
     alignItems: 'center',
+    flexDirection: 'row',
+    gap: SPACING.xs / 2,
   },
   rankText: {
     fontSize: FONT_SIZES.sm,
     fontWeight: '600',
     color: COLORS.primary,
+  },
+  currentUserLeaderboardItem: {
+    backgroundColor: COLORS.accent + '15',
+    borderWidth: 2,
+    borderColor: COLORS.accent,
+  },
+  currentUserRankText: {
+    color: COLORS.accent,
+    fontWeight: 'bold',
+  },
+  youBadge: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.accent,
+    fontWeight: 'bold',
+  },
+  currentUserName: {
+    color: COLORS.accent,
+    fontWeight: '600',
   },
   userInfo: {
     flex: 1,

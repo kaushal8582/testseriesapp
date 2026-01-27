@@ -99,8 +99,13 @@ export const getTestAttemptDetails = async (attemptId: string): Promise<TestAtte
 
 /**
  * Check if user has completed a test
+ * @param testId - Test ID
+ * @param attemptType - Type of attempt: 'normal', 'quiz', or 'all' (default: 'normal')
  */
-export const checkTestCompletion = async (testId: string): Promise<{
+export const checkTestCompletion = async (
+  testId: string,
+  attemptType: 'normal' | 'quiz' | 'all' = 'normal'
+): Promise<{
   isCompleted: boolean;
   attempt: {
     _id: string;
@@ -109,13 +114,17 @@ export const checkTestCompletion = async (testId: string): Promise<{
     accuracy: number;
     submittedAt: string;
     rank?: number;
+    quizRoomId?: string;
+    attemptType?: 'normal' | 'quiz';
   } | null;
 }> => {
   try {
     const response = await apiClient.get<ApiResponse<{
       isCompleted: boolean;
       attempt: any;
-    }>>(`/test-attempts/check/${testId}`);
+    }>>(`/test-attempts/check/${testId}`, {
+      params: { attemptType }
+    });
     return response.data.data || { isCompleted: false, attempt: null };
   } catch (error: any) {
     console.error('Failed to check test completion:', error);

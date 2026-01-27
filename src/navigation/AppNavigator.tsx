@@ -20,7 +20,8 @@ import { HomeScreen } from '../screens/HomeScreen';
 import { CategoriesScreen } from '../screens/CategoriesScreen';
 import { ProfileScreen } from '../screens/ProfileScreen';
 import { EditProfileScreen } from '../screens/EditProfileScreen';
-import { StudyScreen } from '../screens/StudyScreen';
+import { ProgressScreen } from '../screens/ProgressScreen';
+import { QuizScreen } from '../screens/QuizScreen';
 import { ExamListScreen } from '../screens/ExamListScreen';
 import { TestListScreen } from '../screens/TestListScreen';
 import { TestInstructionScreen } from '../screens/TestInstructionScreen';
@@ -29,6 +30,13 @@ import { ResultScreen } from '../screens/ResultScreen';
 import { TestAttemptHistoryScreen } from '../screens/TestAttemptHistoryScreen';
 import { SubscriptionPlansScreen } from '../screens/SubscriptionPlansScreen';
 import { PaymentScreen } from '../screens/PaymentScreen';
+import { QuizRoomDetailsScreen } from '../screens/QuizRoomDetailsScreen';
+import { QuizRoomPlayerScreen } from '../screens/QuizRoomPlayerScreen';
+import { QuizResultScreen } from '../screens/QuizResultScreen';
+import { LeaderboardScreen } from '../screens/LeaderboardScreen';
+import { CreateQuizRoomScreen } from '../screens/CreateQuizRoomScreen';
+import { TestSelectionScreen } from '../screens/TestSelectionScreen';
+import { DateTimeSelectionScreen } from '../screens/DateTimeSelectionScreen';
 
 const Stack = createStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -67,13 +75,23 @@ const MainTabs = () => {
         }}
       />
       <Tab.Screen
-        name="Study"
-        component={StudyScreen}
+        name="Progress"
+        component={ProgressScreen}
         options={{
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="book" size={size} color={color} />
+            <Ionicons name="stats-chart" size={size} color={color} />
           ),
-          tabBarLabel: 'Study',
+          tabBarLabel: 'Progress',
+        }}
+      />
+      <Tab.Screen
+        name="Quiz"
+        component={QuizScreen}
+        options={{
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="people" size={size} color={color} />
+          ),
+          tabBarLabel: 'Quiz',
         }}
       />
       <Tab.Screen
@@ -169,6 +187,45 @@ const MainStack = () => {
         name="Payment"
         component={PaymentScreen}
         options={{ title: 'Payment' }}
+      />
+      <Stack.Screen
+        name="CreateQuizRoom"
+        component={CreateQuizRoomScreen}
+        options={{ title: 'Create Quiz Room' }}
+      />
+      <Stack.Screen
+        name="TestSelection"
+        component={TestSelectionScreen}
+        options={{ title: 'Select Test' }}
+      />
+      <Stack.Screen
+        name="DateTimeSelection"
+        component={DateTimeSelectionScreen}
+        options={{ title: 'Select Date & Time' }}
+      />
+      <Stack.Screen
+        name="QuizRoomDetails"
+        component={QuizRoomDetailsScreen}
+        options={{ title: 'Quiz Room' }}
+      />
+      <Stack.Screen
+        name="QuizRoomPlayer"
+        component={QuizRoomPlayerScreen}
+        options={{ headerShown: false, gestureEnabled: false }}
+      />
+      <Stack.Screen
+        name="QuizResult"
+        component={QuizResultScreen}
+        options={{ title: 'Quiz Results', headerLeft: () => null }}
+      />
+      <Stack.Screen
+        name="Leaderboard"
+        component={LeaderboardScreen}
+        options={{ 
+          title: 'Leaderboard',
+          headerShown: true,
+          headerBackTitleVisible: false,
+        }}
       />
     </Stack.Navigator>
   );

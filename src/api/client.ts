@@ -28,7 +28,7 @@ const createAxiosInstance = (): AxiosInstance => {
     }
   );
 
-  // Response interceptor - Handle errors
+  // Response interceptor - Handle errors with consistent format
   instance.interceptors.response.use(
     (response: AxiosResponse) => {
       return response;
@@ -41,33 +41,45 @@ const createAxiosInstance = (): AxiosInstance => {
           // You can dispatch a logout action here if using Redux
         }
 
-        // Handle other errors
-        const errorMessage =
-          (error.response.data as any)?.error ||
-          (error.response.data as any)?.message ||
-          'An error occurred';
+        // Extract error information from response
+        const responseData = error.response.data as any;
+        const errorMessage = responseData?.error || responseData?.message || 'An error occurred';
+        const errorCode = responseData?.errorCode || null;
+        const statusCode = error.response.status;
 
-        return Promise.reject(new Error(errorMessage));
+        // Create enhanced error object
+        const enhancedError = new Error(errorMessage) as any;
+        enhancedError.errorCode = errorCode;
+        enhancedError.statusCode = statusCode;
+        enhancedError.response = error.response;
+
+        return Promise.reject(enhancedError);
       }
 
       if (error.request) {
-        // More detailed error message
+        // Network error - no response received
         const isNetworkError = !error.response && error.request;
         if (isNetworkError) {
-          return Promise.reject(
-            new Error(
-              'Network error. Please check:\n' +
-              '1. Backend server is running on port 3000\n' +
-              '2. API URL is correct in constants/index.ts\n' +
-              '3. For Android emulator, use: http://10.0.2.2:3000/api\n' +
-              '4. For physical device, use your computer IP: http://YOUR_IP:3000/api'
-            )
-          );
+          const networkError = new Error(
+            'Unable to connect to the server. Please check your internet connection and try again.'
+          ) as any;
+          networkError.errorCode = 'NETWORK_ERROR';
+          networkError.statusCode = 0;
+          networkError.isNetworkError = true;
+          return Promise.reject(networkError);
         }
-        return Promise.reject(new Error('Network error. Please check your connection.'));
+        
+        const timeoutError = new Error('Request timed out. Please try again.') as any;
+        timeoutError.errorCode = 'TIMEOUT';
+        timeoutError.statusCode = 0;
+        return Promise.reject(timeoutError);
       }
 
-      return Promise.reject(error);
+      // Unknown error
+      const unknownError = new Error('An unexpected error occurred. Please try again.') as any;
+      unknownError.errorCode = 'UNKNOWN_ERROR';
+      unknownError.statusCode = 500;
+      return Promise.reject(unknownError);
     }
   );
 

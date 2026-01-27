@@ -7,19 +7,15 @@ import {
   TouchableOpacity,
   RefreshControl,
   Alert,
-  Modal,
   StatusBar,
   Image,
 } from 'react-native';
 import { Card } from '../components/Card';
 import { Loading } from '../components/Loading';
-import { Button } from '../components/Button';
-import { StudyStreak } from '../components/StudyStreak';
 import { COLORS, FONT_SIZES, SPACING } from '../constants';
 import { useAuth } from '../context/AuthContext';
-import { PerformanceSummary, TestAttempt, Exam } from '../types';
+import { PerformanceSummary } from '../types';
 import * as userApi from '../api/user';
-import * as examApi from '../api/exam';
 import * as subscriptionApi from '../api/subscription';
 import { RootStackParamList } from '../types';
 import { StackNavigationProp } from '@react-navigation/stack';
@@ -35,72 +31,59 @@ interface Props {
 export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
   const { user, logout } = useAuth();
   const [performance, setPerformance] = useState<PerformanceSummary | null>(null);
-  const [recentAttempts, setRecentAttempts] = useState<TestAttempt[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [studyStreak, setStudyStreak] = useState(0);
-  const [dailyGoal, setDailyGoal] = useState(5);
-  const [completedToday, setCompletedToday] = useState(0);
-  const [exams, setExams] = useState<Exam[]>([]);
-  const [selectedExams, setSelectedExams] = useState<string[]>([]);
-  const [primaryExam, setPrimaryExam] = useState<string>('');
-  const [showExamPreference, setShowExamPreference] = useState(false);
-  const [savingPreference, setSavingPreference] = useState(false);
   const [subscription, setSubscription] = useState<UserSubscription | null>(null);
-  
+  const [gamification, setGamification] = useState<{
+    level: number;
+    coins: number;
+    totalXP: number;
+  } | null>(null);
 
   useEffect(() => {
     loadData();
-    loadExams();
   }, []);
-
-  useEffect(() => {
-    // Load user's exam preferences
-    if (user?.examPreference) {
-      setSelectedExams(user.examPreference.examIds || []);
-      setPrimaryExam(user.examPreference.primaryExamId || '');
-    }
-  }, [user]);
 
   const loadData = async () => {
     try {
-      const [perfData, attemptsData, streakData, subscriptionData] = await Promise.all([
+      const [perfData, subscriptionData, userProfile] = await Promise.all([
         userApi.getUserPerformance().catch((err) => {
           console.error('Failed to load performance:', err);
           return null;
-        }),
-        userApi.getUserTestAttempts({ limit: 5, status: 'completed' }).catch((err) => {
-          console.error('Failed to load attempts:', err);
-          return { attempts: [], pagination: {} };
-        }),
-        userApi.getUserStudyStreak().catch((err) => {
-          console.error('Failed to load streak:', err);
-          return { currentStreak: 0, dailyGoal: 5, completedToday: 0, longestStreak: 0, lastActivityDate: null };
         }),
         subscriptionApi.getCurrentSubscription().catch((err) => {
           console.error('Failed to load subscription:', err);
           return null;
         }),
+        userApi.getUserProfile().catch((err) => {
+          console.error('Failed to load user profile:', err);
+          return null;
+        }),
       ]);
       
       setPerformance(perfData);
-      // Backend returns { attempts: TestAttempt[], pagination: {...} }
-      const attemptsArray = (attemptsData as any)?.attempts || (attemptsData as any)?.data || [];
-      setRecentAttempts(Array.isArray(attemptsArray) ? attemptsArray : []);
-      
-      // Update streak data
-      setStudyStreak(streakData?.currentStreak || 0);
-      setDailyGoal(streakData?.dailyGoal || 5);
-      setCompletedToday(streakData?.completedToday || 0);
       setSubscription(subscriptionData);
+      
+      // Extract gamification data from user profile
+      if (userProfile && (userProfile as any).gamification) {
+        const gam = (userProfile as any).gamification;
+        setGamification({
+          level: gam.level || 1,
+          coins: gam.coins || 0,
+          totalXP: gam.totalXP || 0,
+        });
+      } else {
+        // Default values if gamification data not available
+        setGamification({
+          level: 1,
+          coins: 0,
+          totalXP: 0,
+        });
+      }
     } catch (error: any) {
       console.error('Failed to load profile data:', error);
-      // Set empty arrays on error to prevent crashes
       setPerformance(null);
-      setRecentAttempts([]);
-      setStudyStreak(0);
-      setDailyGoal(5);
-      setCompletedToday(0);
+      setGamification({ level: 1, coins: 0, totalXP: 0 });
     } finally {
       setLoading(false);
     }
@@ -125,385 +108,165 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
     ]);
   };
 
-  const handleViewAttemptHistory = () => {
-    navigation.navigate('TestAttemptHistory');
-  };
-
-  const loadExams = async () => {
-    try {
-      const response = await examApi.getExams({ limit: 100 });
-      const examsData = (response as any)?.exams || (response as any)?.data || [];
-      setExams(Array.isArray(examsData) ? examsData : []);
-    } catch (error: any) {
-      console.error('Failed to load exams:', error);
-      setExams([]);
-    }
-  };
-
-  const handleToggleExam = (examId: string) => {
-    setSelectedExams((prev) => {
-      if (prev.includes(examId)) {
-        const newSelected = prev.filter((id) => id !== examId);
-        // If primary exam is removed, clear it
-        if (primaryExam === examId) {
-          setPrimaryExam('');
-        }
-        return newSelected;
-      } else {
-        return [...prev, examId];
-      }
-    });
-  };
-
-  const handleSetPrimaryExam = (examId: string) => {
-    if (selectedExams.includes(examId)) {
-      setPrimaryExam(examId);
-    }
-  };
-
-  const handleSaveExamPreference = async () => {
-    try {
-      setSavingPreference(true);
-      await userApi.updateProfile({
-        examPreference: {
-          examIds: selectedExams,
-          primaryExamId: primaryExam || undefined,
-        },
-      });
-      Alert.alert('Success', 'Exam preferences saved successfully!');
-      setShowExamPreference(false);
-      // Reload user data
-      loadData();
-    } catch (error: any) {
-      Alert.alert('Error', error.message || 'Failed to save exam preferences');
-    } finally {
-      setSavingPreference(false);
-    }
-  };
-
   if (loading) {
     return <Loading message="Loading profile..." />;
   }
 
+  const level = gamification?.level || 1;
+  const coins = gamification?.coins || 0;
+  const totalXP = gamification?.totalXP || 0;
+  const accuracy = performance?.accuracy 
+    ? (typeof performance.accuracy === 'string' 
+        ? parseFloat(performance.accuracy.replace('%', '')) 
+        : performance.accuracy)
+    : 0;
+
   return (
     <View style={styles.safeArea}>
-      <StatusBar barStyle="dark-content" backgroundColor={COLORS.white} translucent={false} />
+      <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} translucent={false} />
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
         showsVerticalScrollIndicator={false}
-    >
-      {/* User Info Card */}
-      <Card style={styles.userCard}>
-        <View style={styles.userHeader}>
-          <View style={styles.avatar}>
-            {user?.profilePicture ? (
-              <Image source={{ uri: user.profilePicture }} style={styles.avatarImage} />
-            ) : (
-              <Ionicons name="person" size={40} color={COLORS.primary} />
-            )}
-          </View>
-          <View style={styles.userInfo}>
-            <Text style={styles.userName}>{user?.name || 'User'}</Text>
-            <Text style={styles.userEmail}>{user?.email}</Text>
-            {user?.phone && <Text style={styles.userPhone}>{user.phone}</Text>}
-          </View>
+      >
+        {/* Purple Header Section */}
+        <View style={styles.headerSection}>
           <TouchableOpacity
-            style={styles.editIconButton}
+            style={styles.editButton}
             onPress={() => navigation.navigate('EditProfile')}
           >
-            <Ionicons name="pencil" size={20} color={COLORS.primary} />
+            <Ionicons name="pencil" size={24} color={COLORS.white} />
           </TouchableOpacity>
-        </View>
-      </Card>
 
-      {/* Subscription Status Card */}
-      <Card style={styles.subscriptionCard}>
-        <View style={styles.sectionHeader}>
-          <Ionicons name="star-outline" size={24} color={COLORS.primary} />
-          <Text style={styles.sectionTitle}>Subscription</Text>
-        </View>
-        {subscription ? (
-          <View>
-            <View style={styles.subscriptionInfo}>
-              <View style={styles.subscriptionDetails}>
-                <Text style={styles.subscriptionPlanName}>
-                  {subscription.plan?.name || 'Premium Plan'}
-                </Text>
-                {subscription.isTrial && (
-                  <View style={styles.trialBadge}>
-                    <Text style={styles.trialBadgeText}>Trial</Text>
-                  </View>
-                )}
+          <View style={styles.profileContainer}>
+            <View style={styles.avatarContainer}>
+              {user?.profilePicture ? (
+                <Image
+                  source={{ uri: user.profilePicture }}
+                  style={styles.avatar}
+                />
+              ) : (
+                <View style={styles.avatarPlaceholder}>
+                  <Ionicons name="person" size={50} color={COLORS.white} />
+                </View>
+              )}
+              <View style={styles.verifiedBadge}>
+                <Ionicons name="checkmark" size={16} color={COLORS.white} />
               </View>
-              {subscription.endDate && (
-                <Text style={styles.subscriptionExpiry}>
-                  {subscription.isTrial ? 'Trial ends' : 'Expires'} on{' '}
-                  {new Date(subscription.endDate).toLocaleDateString()}
-                </Text>
-              )}
-              {!subscription.endDate && (
-                <Text style={styles.subscriptionExpiry}>Lifetime Access</Text>
-              )}
             </View>
-            {subscription.status === 'active' && (
-              <TouchableOpacity
-                style={styles.manageButton}
-                onPress={() => navigation.navigate('SubscriptionPlans')}
-              >
-                <Text style={styles.manageButtonText}>Manage Subscription</Text>
-              </TouchableOpacity>
+
+            <Text style={styles.userName}>{user?.name || 'User'}</Text>
+            <Text style={styles.userEmail}>{user?.email}</Text>
+            
+            {user?.phone && (
+              <View style={styles.phoneContainer}>
+                <Ionicons name="call-outline" size={16} color={COLORS.white} />
+                <Text style={styles.userPhone}>{user.phone}</Text>
+              </View>
             )}
           </View>
-        ) : (
-          <View>
-            <Text style={styles.noSubscriptionText}>You're on the free plan</Text>
+        </View>
+
+        {/* Stats Cards */}
+        <View style={styles.statsContainer}>
+          <Card style={styles.statCard}>
+            <Ionicons name="trophy" size={32} color={COLORS.accent} />
+            <Text style={styles.statValue}>Lv.{level}</Text>
+            <Text style={styles.statLabel}>Level</Text>
+          </Card>
+
+          <Card style={styles.statCard}>
+            <Ionicons name="star" size={32} color={COLORS.accent} />
+            <Text style={styles.statValue}>{coins}</Text>
+            <Text style={styles.statLabel}>Coins</Text>
+          </Card>
+
+          <Card style={styles.statCard}>
+            <Ionicons name="trending-up" size={32} color={COLORS.secondary} />
+            <Text style={styles.statValue}>{totalXP}</Text>
+            <Text style={styles.statLabel}>Total XP</Text>
+          </Card>
+        </View>
+
+        {/* Subscription Card */}
+        <Card style={styles.subscriptionCard}>
+          <View style={styles.subscriptionContent}>
+            <View style={styles.subscriptionLeft}>
+              <Ionicons name="star" size={24} color={COLORS.accent} />
+              <View style={styles.subscriptionTextContainer}>
+                <Text style={styles.subscriptionTitle}>Subscription</Text>
+                <Text style={styles.subscriptionPlan}>
+                  {subscription?.plan?.name || 'Free Plan'}
+                </Text>
+              </View>
+            </View>
             <TouchableOpacity
               style={styles.upgradeButton}
               onPress={() => navigation.navigate('SubscriptionPlans')}
             >
-              <Ionicons name="arrow-up-circle" size={20} color={COLORS.white} />
-              <Text style={styles.upgradeButtonText}>Upgrade to Premium</Text>
+              <Text style={styles.upgradeButtonText}>Upgrade</Text>
             </TouchableOpacity>
           </View>
-        )}
-      </Card>
+        </Card>
 
-      {/* Exam Preference Card */}
-      <Card style={styles.preferenceCard}>
-        <View style={styles.sectionHeader}>
-          <Ionicons name="school-outline" size={24} color={COLORS.primary} />
-          <Text style={styles.sectionTitle}>Exam Preparation</Text>
-        </View>
-        <Text style={styles.preferenceDescription}>
-          Select exams you're preparing for to get personalized recommendations
-        </Text>
-        {selectedExams.length > 0 && (
-          <View style={styles.selectedExamsContainer}>
-            {selectedExams.map((examId) => {
-              const exam = exams.find((e) => e._id === examId);
-              return exam ? (
-                <View key={examId} style={styles.selectedExamChip}>
-                  <Text style={styles.selectedExamText}>{exam.title}</Text>
-                  {primaryExam === examId && (
-                    <View style={styles.primaryBadge}>
-                      <Text style={styles.primaryBadgeText}>Primary</Text>
-                    </View>
-                  )}
-                </View>
-              ) : null;
-            })}
-          </View>
-        )}
-        <TouchableOpacity
-          style={styles.editPreferenceButton}
-          onPress={() => setShowExamPreference(true)}
-        >
-          <Ionicons name="pencil-outline" size={18} color={COLORS.primary} />
-          <Text style={styles.editPreferenceText}>
-            {selectedExams.length > 0 ? 'Edit Preferences' : 'Select Exams'}
-          </Text>
-        </TouchableOpacity>
-      </Card>
-
-      {/* Study Streak */}
-      <View style={styles.section}>
-        <StudyStreak 
-          streak={studyStreak} 
-          dailyGoal={dailyGoal} 
-          completedToday={completedToday} 
-        />
-      </View>
-
-
-      {/* Performance Summary */}
-      {performance && (
+        {/* Performance Card */}
         <Card style={styles.performanceCard}>
-          <View style={styles.sectionHeader}>
-            <Ionicons name="stats-chart-outline" size={24} color={COLORS.primary} />
-            <Text style={styles.sectionTitle}>Performance Summary</Text>
+          <View style={styles.performanceHeader}>
+            <Ionicons name="stats-chart" size={24} color={COLORS.primary} />
+            <Text style={styles.performanceTitle}>Performance</Text>
           </View>
 
-          <View style={styles.performanceGrid}>
-            <View style={styles.performanceItem}>
-              <Text style={styles.performanceValue}>{performance.totalTestsCompleted}</Text>
-              <Text style={styles.performanceLabel}>Tests Completed</Text>
+          <View style={styles.performanceMetrics}>
+            <View style={styles.performanceMetric}>
+              <Text style={styles.performanceMetricValue}>
+                {performance?.totalTestsCompleted || 0}
+              </Text>
+              <Text style={styles.performanceMetricLabel}>Tests</Text>
             </View>
-            <View style={styles.performanceItem}>
-              <Text style={styles.performanceValue}>{performance.averageScore}</Text>
-              <Text style={styles.performanceLabel}>Avg Score</Text>
+            <View style={styles.performanceMetric}>
+              <Text style={styles.performanceMetricValue}>
+                {performance?.averageScore?.toFixed(0) || 0}
+              </Text>
+              <Text style={styles.performanceMetricLabel}>Avg Score</Text>
             </View>
-            <View style={styles.performanceItem}>
-              <Text style={styles.performanceValue}>{performance.accuracy}%</Text>
-              <Text style={styles.performanceLabel}>Accuracy</Text>
+            <View style={styles.performanceMetric}>
+              <Text style={styles.performanceMetricValue}>
+                {accuracy.toFixed(2)}%
+              </Text>
+              <Text style={styles.performanceMetricLabel}>Accuracy</Text>
             </View>
           </View>
 
-          <View style={styles.statsRow}>
-            <View style={styles.statItem}>
+          <View style={styles.performanceBreakdown}>
+            <View style={styles.breakdownItem}>
               <Ionicons name="checkmark-circle" size={20} color={COLORS.success} />
-              <Text style={styles.statText}>{performance.totalCorrect} Correct</Text>
+              <Text style={styles.breakdownText}>
+                {performance?.totalCorrect || 0} Correct
+              </Text>
             </View>
-            <View style={styles.statItem}>
+            <View style={styles.breakdownItem}>
               <Ionicons name="close-circle" size={20} color={COLORS.error} />
-              <Text style={styles.statText}>{performance.totalWrong} Wrong</Text>
+              <Text style={styles.breakdownText}>
+                {performance?.totalWrong || 0} Wrong
+              </Text>
             </View>
-            <View style={styles.statItem}>
+            <View style={styles.breakdownItem}>
               <Ionicons name="remove-circle" size={20} color={COLORS.warning} />
-              <Text style={styles.statText}>{performance.totalSkipped} Skipped</Text>
+              <Text style={styles.breakdownText}>
+                {performance?.totalSkipped || 0} Skipped
+              </Text>
             </View>
           </View>
         </Card>
-      )}
 
-      {/* Recent Attempts */}
-      <Card style={styles.attemptsCard}>
-        <View style={styles.attemptsHeader}>
-          <Text style={styles.sectionTitle}>Recent Attempts</Text>
-          <TouchableOpacity onPress={handleViewAttemptHistory}>
-            <Text style={styles.viewAllText}>View All</Text>
+        {/* Logout Button */}
+        <View style={styles.logoutContainer}>
+          <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+            <Ionicons name="log-out-outline" size={20} color={COLORS.error} />
+            <Text style={styles.logoutButtonText}>Logout</Text>
           </TouchableOpacity>
         </View>
-
-        {recentAttempts.length > 0 ? (
-          recentAttempts.map((attempt) => {
-            // Handle both test and testId (populated vs non-populated)
-            const testName = attempt.test?.testName || 
-                           ((attempt.testId as any)?.testName) ||
-                           'Test';
-            const submittedDate = attempt.submittedAt || attempt.startedAt;
-            
-            return (
-              <TouchableOpacity
-                key={attempt._id}
-                style={styles.attemptItem}
-                onPress={() => {
-                  if (attempt.status === 'completed') {
-                    navigation.navigate('Result', { attemptId: attempt._id });
-                  } else {
-                    Alert.alert('Incomplete Test', 'This test is not yet completed.');
-                  }
-                }}
-              >
-                <View style={styles.attemptInfo}>
-                  <Text style={styles.attemptTestName}>{testName}</Text>
-                  <Text style={styles.attemptDate}>
-                    {submittedDate ? new Date(submittedDate).toLocaleDateString() : 'N/A'}
-                  </Text>
-                </View>
-                <View style={styles.attemptScore}>
-                  <Text style={styles.attemptScoreText}>
-                    {attempt.score || 0}/{attempt.totalMarks || 0}
-                  </Text>
-                  <Text style={styles.attemptAccuracy}>
-                    {attempt.accuracy ? `${attempt.accuracy}%` : 'N/A'}
-                  </Text>
-                </View>
-              </TouchableOpacity>
-            );
-          })
-        ) : (
-          <Text style={styles.noAttemptsText}>No attempts yet</Text>
-        )}
-      </Card>
-
-      {/* Actions */}
-      <View style={styles.actionsContainer}>
-        <Button
-          title="Logout"
-          onPress={handleLogout}
-          variant="danger"
-          style={styles.actionButton}
-        />
-      </View>
-
-      {/* Exam Preference Modal */}
-      <Modal
-        visible={showExamPreference}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowExamPreference(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Exam Preferences</Text>
-              <TouchableOpacity onPress={() => setShowExamPreference(false)}>
-                <Ionicons name="close" size={24} color={COLORS.text} />
-              </TouchableOpacity>
-            </View>
-            
-            <Text style={styles.modalDescription}>
-              Select the exams you're preparing for. You can set one as primary.
-            </Text>
-
-            <ScrollView style={styles.examList} showsVerticalScrollIndicator={false}>
-              {exams.length > 0 ? (
-                exams.map((exam) => {
-                  const isSelected = selectedExams.includes(exam._id);
-                  const isPrimary = primaryExam === exam._id;
-                  
-                  return (
-                    <TouchableOpacity
-                      key={exam._id}
-                      style={[
-                        styles.examItem,
-                        isSelected && styles.examItemSelected,
-                      ]}
-                      onPress={() => handleToggleExam(exam._id)}
-                    >
-                      <View style={styles.examItemContent}>
-                        <Ionicons
-                          name={isSelected ? 'checkbox' : 'checkbox-outline'}
-                          size={24}
-                          color={isSelected ? COLORS.primary : COLORS.textSecondary}
-                        />
-                        <View style={styles.examItemInfo}>
-                          <Text style={styles.examItemTitle}>{exam.title}</Text>
-                          {exam.category && (
-                            <Text style={styles.examItemCategory}>{exam.category}</Text>
-                          )}
-                        </View>
-                        {isSelected && (
-                          <TouchableOpacity
-                            onPress={() => handleSetPrimaryExam(exam._id)}
-                            style={styles.primaryButton}
-                          >
-                            <Text style={[
-                              styles.primaryButtonText,
-                              isPrimary && styles.primaryButtonTextActive
-                            ]}>
-                              {isPrimary ? 'Primary' : 'Set Primary'}
-                            </Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })
-              ) : (
-                <Text style={styles.noExamsText}>No exams available</Text>
-              )}
-            </ScrollView>
-
-            <View style={styles.modalActions}>
-              <Button
-                title="Cancel"
-                onPress={() => setShowExamPreference(false)}
-                variant="outline"
-                style={styles.modalButton}
-              />
-              <Button
-                title="Save"
-                onPress={handleSaveExamPreference}
-                loading={savingPreference}
-                style={styles.modalButton}
-              />
-            </View>
-          </View>
-        </View>
-      </Modal>
       </ScrollView>
     </View>
   );
@@ -520,374 +283,210 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    paddingBottom: SPACING.xl,
   },
-  section: {
+  headerSection: {
+    backgroundColor: COLORS.primary,
+    paddingTop: SPACING.xl,
+    paddingBottom: SPACING.xl,
     paddingHorizontal: SPACING.lg,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-    marginBottom: SPACING.md,
-  },
-  userCard: {
-    margin: SPACING.lg,
-  },
-  userHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
     position: 'relative',
   },
+  editButton: {
+    position: 'absolute',
+    top: SPACING.xl,
+    right: SPACING.lg,
+    zIndex: 1,
+    padding: SPACING.xs,
+  },
+  profileContainer: {
+    alignItems: 'center',
+    marginTop: SPACING.md,
+  },
+  avatarContainer: {
+    position: 'relative',
+    marginBottom: SPACING.md,
+  },
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    backgroundColor: COLORS.primary + '20',
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    borderWidth: 4,
+    borderColor: COLORS.white,
+  },
+  avatarPlaceholder: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    backgroundColor: COLORS.white + '30',
     justifyContent: 'center',
     alignItems: 'center',
-    marginRight: SPACING.md,
-    overflow: 'hidden',
+    borderWidth: 4,
+    borderColor: COLORS.white,
   },
-  avatarImage: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-  },
-  editIconButton: {
-    padding: SPACING.xs,
-    marginLeft: 'auto',
-  },
-  userInfo: {
-    flex: 1,
+  verifiedBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: COLORS.success,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 3,
+    borderColor: COLORS.white,
   },
   userName: {
-    fontSize: FONT_SIZES.xl,
+    fontSize: FONT_SIZES.xxl,
     fontWeight: 'bold',
-    color: COLORS.text,
+    color: COLORS.white,
     marginBottom: SPACING.xs,
   },
   userEmail: {
     fontSize: FONT_SIZES.md,
-    color: COLORS.textSecondary,
+    color: COLORS.white,
+    opacity: 0.9,
     marginBottom: SPACING.xs,
+  },
+  phoneContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    marginTop: SPACING.xs,
   },
   userPhone: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-  },
-  performanceCard: {
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.lg,
-  },
-  sectionTitle: {
-    fontSize: FONT_SIZES.lg,
-    fontWeight: '600',
-    color: COLORS.text,
-    marginBottom: SPACING.md,
-  },
-  performanceGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    marginBottom: SPACING.md,
-  },
-  performanceItem: {
-    alignItems: 'center',
-  },
-  performanceValue: {
-    fontSize: FONT_SIZES.xxl,
-    fontWeight: 'bold',
-    color: COLORS.primary,
-    marginBottom: SPACING.xs,
-  },
-  performanceLabel: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-around',
-    paddingTop: SPACING.md,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-  },
-  statItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  statText: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.text,
-  },
-  attemptsCard: {
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.lg,
-  },
-  attemptsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: SPACING.md,
-  },
-  viewAllText: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.primary,
-    fontWeight: '600',
-  },
-  attemptItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: SPACING.md,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.border,
-  },
-  attemptInfo: {
-    flex: 1,
-  },
-  attemptTestName: {
     fontSize: FONT_SIZES.md,
-    fontWeight: '600',
-    color: COLORS.text,
-    marginBottom: SPACING.xs,
+    color: COLORS.white,
+    opacity: 0.9,
   },
-  attemptDate: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-  },
-  attemptScore: {
-    alignItems: 'flex-end',
-  },
-  attemptScoreText: {
-    fontSize: FONT_SIZES.md,
-    fontWeight: '600',
-    color: COLORS.primary,
-    marginBottom: SPACING.xs,
-  },
-  attemptAccuracy: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-  },
-  noAttemptsText: {
-    fontSize: FONT_SIZES.md,
-    color: COLORS.textSecondary,
-    textAlign: 'center',
-    padding: SPACING.lg,
-  },
-  actionsContainer: {
-    padding: SPACING.lg,
+  statsContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.lg,
     gap: SPACING.md,
-    marginBottom: SPACING.xl,
+    marginBottom: SPACING.md,
   },
-  actionButton: {
+  statCard: {
+    flex: 1,
+    alignItems: 'center',
+    padding: SPACING.md,
     marginBottom: 0,
   },
-  preferenceCard: {
-    marginHorizontal: SPACING.lg,
-    marginBottom: SPACING.lg,
-  },
-  preferenceDescription: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-    marginBottom: SPACING.md,
-  },
-  selectedExamsContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.sm,
-    marginBottom: SPACING.md,
-  },
-  selectedExamChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.primary + '20',
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs,
-    borderRadius: 20,
-    gap: SPACING.xs,
-  },
-  selectedExamText: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.primary,
-    fontWeight: '600',
-  },
-  primaryBadge: {
-    backgroundColor: COLORS.secondary,
-    paddingHorizontal: SPACING.xs,
-    paddingVertical: 2,
-    borderRadius: 10,
-  },
-  primaryBadgeText: {
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.white,
-    fontWeight: '600',
-  },
-  editPreferenceButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-    paddingVertical: SPACING.sm,
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-    borderRadius: 8,
-  },
-  editPreferenceText: {
-    fontSize: FONT_SIZES.md,
-    color: COLORS.primary,
-    fontWeight: '600',
-  },
-  subscriptionCard: {
-    marginBottom: SPACING.md,
-  },
-  subscriptionInfo: {
-    marginBottom: SPACING.md,
-  },
-  subscriptionDetails: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
+  statValue: {
+    fontSize: FONT_SIZES.xxl,
+    fontWeight: 'bold',
+    color: COLORS.text,
+    marginTop: SPACING.xs,
     marginBottom: SPACING.xs,
   },
-  subscriptionPlanName: {
-    fontSize: FONT_SIZES.lg,
-    fontWeight: '600',
-    color: COLORS.text,
-  },
-  trialBadge: {
-    backgroundColor: COLORS.successLight,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: SPACING.xs,
-    borderRadius: 12,
-  },
-  trialBadgeText: {
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.success,
-    fontWeight: '600',
-  },
-  subscriptionExpiry: {
+  statLabel: {
     fontSize: FONT_SIZES.sm,
     color: COLORS.textSecondary,
   },
-  noSubscriptionText: {
-    fontSize: FONT_SIZES.md,
-    color: COLORS.textSecondary,
+  subscriptionCard: {
+    marginHorizontal: SPACING.lg,
     marginBottom: SPACING.md,
   },
-  upgradeButton: {
+  subscriptionContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  subscriptionLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
+    gap: SPACING.md,
+    flex: 1,
+  },
+  subscriptionTextContainer: {
+    flex: 1,
+  },
+  subscriptionTitle: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: SPACING.xs,
+  },
+  subscriptionPlan: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+  },
+  upgradeButton: {
     backgroundColor: COLORS.primary,
-    padding: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
     borderRadius: 8,
   },
   upgradeButtonText: {
     fontSize: FONT_SIZES.md,
+    fontWeight: '600',
     color: COLORS.white,
-    fontWeight: '600',
   },
-  manageButton: {
-    borderWidth: 1,
-    borderColor: COLORS.primary,
-    padding: SPACING.sm,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  manageButtonText: {
-    fontSize: FONT_SIZES.md,
-    color: COLORS.primary,
-    fontWeight: '600',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: COLORS.white,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    maxHeight: '80%',
-    padding: SPACING.lg,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+  performanceCard: {
+    marginHorizontal: SPACING.lg,
     marginBottom: SPACING.md,
   },
-  modalTitle: {
+  performanceHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  performanceTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: '600',
+    color: COLORS.text,
+  },
+  performanceMetrics: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    marginBottom: SPACING.md,
+    paddingBottom: SPACING.md,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  performanceMetric: {
+    alignItems: 'center',
+  },
+  performanceMetricValue: {
     fontSize: FONT_SIZES.xl,
     fontWeight: 'bold',
     color: COLORS.text,
-  },
-  modalDescription: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.textSecondary,
-    marginBottom: SPACING.lg,
-  },
-  examList: {
-    maxHeight: 400,
-    marginBottom: SPACING.lg,
-  },
-  examItem: {
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    padding: SPACING.md,
-    marginBottom: SPACING.sm,
-  },
-  examItemSelected: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primary + '10',
-  },
-  examItemContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.md,
-  },
-  examItemInfo: {
-    flex: 1,
-  },
-  examItemTitle: {
-    fontSize: FONT_SIZES.md,
-    fontWeight: '600',
-    color: COLORS.text,
     marginBottom: SPACING.xs,
   },
-  examItemCategory: {
+  performanceMetricLabel: {
     fontSize: FONT_SIZES.sm,
     color: COLORS.textSecondary,
   },
-  primaryButton: {
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: COLORS.secondary,
+  performanceBreakdown: {
+    gap: SPACING.sm,
   },
-  primaryButtonText: {
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.secondary,
-    fontWeight: '600',
-  },
-  primaryButtonTextActive: {
-    backgroundColor: COLORS.secondary,
-    color: COLORS.white,
-  },
-  noExamsText: {
-    textAlign: 'center',
-    color: COLORS.textSecondary,
-    padding: SPACING.lg,
-  },
-  modalActions: {
+  breakdownItem: {
     flexDirection: 'row',
-    gap: SPACING.md,
+    alignItems: 'center',
+    gap: SPACING.sm,
   },
-  modalButton: {
-    flex: 1,
+  breakdownText: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.text,
+  },
+  logoutContainer: {
+    paddingHorizontal: SPACING.lg,
+    marginTop: SPACING.md,
+  },
+  logoutButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.error + '10',
+    padding: SPACING.md,
+    borderRadius: 12,
+    gap: SPACING.sm,
+  },
+  logoutButtonText: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.error,
   },
 });
-
