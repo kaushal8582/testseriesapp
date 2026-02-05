@@ -127,5 +127,6 @@ export interface CreatePaymentOrderData {
   planId: string;
   promoCode?: string;
   referralCode?: string;
+  coinsToRedeem?: number;
 }
 

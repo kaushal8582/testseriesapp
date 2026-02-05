@@ -483,6 +483,7 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                         navigation.navigate('TestInstruction', {
                           testId: challenge.targetTest._id,
                           test: challenge.targetTest as any,
+                          dailyChallengeId: challenge._id, // Pass daily challenge ID
                         });
                       } else {
                         Alert.alert('Daily Challenge', challenge.description || challenge.title);
@@ -492,36 +493,62 @@ export const HomeScreen: React.FC<Props> = ({ navigation }) => {
                   >
                     <Card style={[styles.challengeCard, isCompleted && styles.challengeCardCompleted]}>
                       <View style={styles.challengeContent}>
-                        <Ionicons 
-                          name={isCompleted ? "checkmark-circle" : "document-text"} 
-                          size={24} 
-                          color={isCompleted ? COLORS.success : COLORS.primary} 
-                        />
+                        <View style={[styles.challengeIconContainer, isCompleted && styles.challengeIconContainerCompleted]}>
+                          <Ionicons 
+                            name={isCompleted ? "checkmark-circle" : "calendar"} 
+                            size={28} 
+                            color={isCompleted ? COLORS.success : COLORS.accent} 
+                          />
+                        </View>
                         <View style={styles.challengeInfo}>
-                          <Text style={styles.challengeTitle}>{challenge.title}</Text>
-                          <View style={styles.challengeProgress}>
-                            <Text style={styles.challengeProgressText}>
-                              {progress}/{target}
-                            </Text>
-                            {!isCompleted && (
-                              <View style={styles.challengeProgressBarContainer}>
-                                <View 
-                                  style={[
-                                    styles.challengeProgressBar, 
-                                    { width: `${progressPercentage}%` }
-                                  ]} 
-                                />
+                          <View style={styles.challengeHeader}>
+                            <Text style={styles.challengeTitle}>{challenge.title}</Text>
+                            {isCompleted && (
+                              <View style={styles.completedBadge}>
+                                <Text style={styles.completedBadgeText}>Completed</Text>
                               </View>
                             )}
                           </View>
+                          <Text style={styles.challengeDescription} numberOfLines={1}>
+                            {challenge.description || challenge.title}
+                          </Text>
+                          <View style={styles.challengeProgress}>
+                            {!isCompleted ? (
+                              <>
+                                <Text style={styles.challengeProgressText}>
+                                  {progress}/{target}
+                                </Text>
+                                <View style={styles.challengeProgressBarContainer}>
+                                  <View 
+                                    style={[
+                                      styles.challengeProgressBar, 
+                                      { width: `${progressPercentage}%` }
+                                    ]} 
+                                  />
+                                </View>
+                              </>
+                            ) : (
+                              <Text style={styles.challengeCompletedText}>
+                                ✓ Challenge completed!
+                              </Text>
+                            )}
+                          </View>
+                          {challenge.participantsCount > 0 && (
+                            <View style={styles.challengeStats}>
+                              <Ionicons name="people" size={14} color={COLORS.textSecondary} />
+                              <Text style={styles.challengeStatsText}>
+                                {challenge.participantsCount} participants
+                              </Text>
+                            </View>
+                          )}
                         </View>
                         <View style={styles.challengeRewards}>
                           <View style={styles.rewardItem}>
                             <Ionicons name="trophy" size={18} color={COLORS.accent} />
-                            <Text style={styles.rewardText}>{challenge.reward?.xp || 0}</Text>
+                            <Text style={styles.rewardText}>{challenge.reward?.xp || 0} XP</Text>
                           </View>
                           <View style={styles.rewardItem}>
-                            <Ionicons name="star" size={18} color={COLORS.accent} />
+                            <Ionicons name="star" size={18} color={COLORS.warning} />
                             <Text style={styles.rewardText}>{challenge.reward?.coins || 0}</Text>
                           </View>
                         </View>
@@ -1160,10 +1187,43 @@ const styles = StyleSheet.create({
   challengeInfo: {
     flex: 1,
   },
+  challengeIconContainer: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.accent + '15',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  challengeIconContainerCompleted: {
+    backgroundColor: COLORS.success + '15',
+  },
+  challengeHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: SPACING.xs / 2,
+  },
   challengeTitle: {
     fontSize: FONT_SIZES.md,
     fontWeight: '600',
     color: COLORS.text,
+    flex: 1,
+  },
+  completedBadge: {
+    backgroundColor: COLORS.success,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: SPACING.xs / 2,
+    borderRadius: 12,
+  },
+  completedBadgeText: {
+    fontSize: FONT_SIZES.xs,
+    fontWeight: '600',
+    color: COLORS.white,
+  },
+  challengeDescription: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
     marginBottom: SPACING.xs,
   },
   challengeProgress: {
@@ -1185,6 +1245,21 @@ const styles = StyleSheet.create({
     height: '100%',
     backgroundColor: COLORS.primary,
     borderRadius: 2,
+  },
+  challengeCompletedText: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.success,
+    fontWeight: '600',
+  },
+  challengeStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs / 2,
+    marginTop: SPACING.xs,
+  },
+  challengeStatsText: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
   },
   emptyChallengeContainer: {
     alignItems: 'center',

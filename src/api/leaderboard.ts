@@ -43,6 +43,21 @@ export interface LeaderboardResponse {
     totalMarks: number;
     accuracy: number;
   };
+  userRankData?: {
+    rank: number;
+    totalParticipants: number;
+    percentile: number;
+    score: number;
+    totalMarks: number;
+    accuracy: number;
+    timeTaken?: number;
+  };
+  challenge?: {
+    _id: string;
+    title: string;
+    date: string;
+    targetTest?: string;
+  };
 }
 
 /**

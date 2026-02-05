@@ -120,3 +120,60 @@ export const getUserStudyStreak = async (): Promise<{
   }
 };
 
+/**
+ * Get transaction history for XP and Coins
+ */
+export const getTransactionHistory = async (params?: {
+  type?: 'all' | 'xp' | 'coins';
+  page?: number;
+  limit?: number;
+}): Promise<{
+  transactions: Array<{
+    type: 'xp' | 'coins';
+    amount: number;
+    source: string;
+    sourceId: string;
+    sourceName: string;
+    examName: string;
+    isDailyChallenge: boolean;
+    dailyChallengeName: string | null;
+    bonuses: {
+      base?: number;
+      score?: number;
+      accuracy?: number;
+      streak?: number;
+      speed?: number;
+      perfect?: number;
+      firstAttempt?: number;
+      level?: number;
+    };
+    timestamp: string;
+    testScore?: number;
+    testAccuracy?: number;
+  }>;
+  totals: {
+    totalXP: number;
+    totalCoinsEarned: number;
+    currentCoins: number;
+    calculatedXP: number;
+    calculatedCoins: number;
+  };
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    pages: number;
+  };
+}> => {
+  try {
+    const response = await apiClient.get<ApiResponse<{
+      transactions: any[];
+      totals: any;
+      pagination: any;
+    }>>('/users/transaction-history', { params });
+    return response.data.data;
+  } catch (error: any) {
+    console.error('Failed to fetch transaction history:', error);
+    throw new Error(error.message || 'Failed to fetch transaction history');
+  }
+};

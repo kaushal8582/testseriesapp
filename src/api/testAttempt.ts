@@ -3,11 +3,17 @@ import { TestAttempt, TestAttemptDetails, ApiResponse } from '../types';
 
 /**
  * Start a test attempt
+ * @param testId - Test ID
+ * @param dailyChallengeId - Optional daily challenge ID if this is a daily challenge attempt
  */
-export const startTest = async (testId: string): Promise<TestAttempt> => {
+export const startTest = async (
+  testId: string,
+  dailyChallengeId?: string
+): Promise<TestAttempt> => {
   try {
     const response = await apiClient.post<ApiResponse<{ testAttempt: TestAttempt }>>(
-      `/test-attempts/start/${testId}`
+      `/test-attempts/start/${testId}`,
+      dailyChallengeId ? { dailyChallengeId } : {}
     );
     return response.data.data.testAttempt;
   } catch (error: any) {
@@ -133,3 +139,22 @@ export const checkTestCompletion = async (
   }
 };
 
+/**
+ * Get user's test attempts
+ */
+export const getUserTestAttempts = async (params?: {
+  page?: number;
+  limit?: number;
+  status?: string;
+}): Promise<{ attempts: TestAttempt[]; pagination: any }> => {
+  try {
+    const response = await apiClient.get<ApiResponse<{
+      attempts: TestAttempt[];
+      pagination: any;
+    }>>('/users/test-attempts', { params });
+    return response.data.data || { attempts: [], pagination: {} };
+  } catch (error: any) {
+    console.error('Failed to fetch user test attempts:', error);
+    return { attempts: [], pagination: {} };
+  }
+};

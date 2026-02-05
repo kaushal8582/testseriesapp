@@ -13,6 +13,19 @@ export interface Category {
   updatedAt: string;
 }
 
+export interface CategoryMastery {
+  _id: string;
+  userId: string;
+  categoryId: string | Category;
+  testsCompleted: number;
+  averageScore: number;
+  totalScore: number;
+  totalMarks: number;
+  masteryLevel: 'bronze' | 'silver' | 'gold' | 'platinum';
+  progress: number;
+  lastTestDate?: string;
+}
+
 /**
  * Get all categories
  */
@@ -31,3 +44,15 @@ export const getCategories = async (params?: {
   }
 };
 
+/**
+ * Get all category masteries for user
+ */
+export const getCategoryMasteries = async (): Promise<CategoryMastery[]> => {
+  try {
+    const response = await apiClient.get<ApiResponse<CategoryMastery[]>>('/category-mastery');
+    return response.data.data || [];
+  } catch (error: any) {
+    console.error('Failed to fetch category masteries:', error);
+    return [];
+  }
+};

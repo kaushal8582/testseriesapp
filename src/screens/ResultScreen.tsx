@@ -7,6 +7,7 @@ import { COLORS, FONT_SIZES, SPACING } from '../constants';
 import { TestAttemptDetails } from '../types';
 import * as testAttemptApi from '../api/testAttempt';
 import * as analyticsApi from '../api/analytics';
+import * as leaderboardApi from '../api/leaderboard';
 import { LeaderboardEntry } from '../api/analytics';
 import { RootStackParamList } from '../types';
 import { StackNavigationProp } from '@react-navigation/stack';
@@ -42,6 +43,10 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(false);
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [userRankData, setUserRankData] = useState<any>(null);
+  const [dailyChallengeId, setDailyChallengeId] = useState<string | null>(null);
+  const [dailyChallengeLeaderboard, setDailyChallengeLeaderboard] = useState<any>(null);
+  const [dailyChallengeUserRank, setDailyChallengeUserRank] = useState<any>(null);
+  const [loadingDailyChallengeLeaderboard, setLoadingDailyChallengeLeaderboard] = useState(false);
   const questionsScrollRef = useRef<ScrollView>(null);
   const questionRefs = useRef<Map<string, number>>(new Map());
   const solutionRefs = useRef<Map<string, any>>(new Map());
@@ -92,6 +97,26 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
       console.log('Questions count:', data.questions?.length);
       
       setResult(data);
+      
+      // Extract dailyChallengeId if this is a daily challenge attempt
+      let extractedDailyChallengeId: string | null = null;
+      if (data?.attempt?.dailyChallengeId) {
+        if (typeof data.attempt.dailyChallengeId === 'string') {
+          extractedDailyChallengeId = data.attempt.dailyChallengeId;
+        } else if (data.attempt.dailyChallengeId._id) {
+          extractedDailyChallengeId = data.attempt.dailyChallengeId._id.toString();
+        } else if (data.attempt.dailyChallengeId.toString) {
+          extractedDailyChallengeId = data.attempt.dailyChallengeId.toString();
+        }
+      }
+      setDailyChallengeId(extractedDailyChallengeId);
+      
+      // Load daily challenge leaderboard if this is a daily challenge
+      if (extractedDailyChallengeId) {
+        loadDailyChallengeLeaderboard(extractedDailyChallengeId).catch((error) => {
+          console.error('Failed to load daily challenge leaderboard:', error);
+        });
+      }
       
       // Load leaderboard if testId is available
       // testId can be a string or an object (when populated)
@@ -203,6 +228,30 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
       setTotalAttempts(0);
     } finally {
       setLoadingLeaderboard(false);
+    }
+  };
+
+  const loadDailyChallengeLeaderboard = async (challengeId: string) => {
+    setLoadingDailyChallengeLeaderboard(true);
+    try {
+      console.log('Loading daily challenge leaderboard for challengeId:', challengeId);
+      const response = await leaderboardApi.getDailyChallengeLeaderboard({
+        challengeId,
+        limit: 50,
+        offset: 0,
+      });
+      console.log('Daily challenge leaderboard response:', response);
+      
+      setDailyChallengeLeaderboard(response);
+      if (response.userRankData) {
+        setDailyChallengeUserRank(response.userRankData);
+      }
+    } catch (error: any) {
+      console.error('Failed to load daily challenge leaderboard:', error);
+      setDailyChallengeLeaderboard(null);
+      setDailyChallengeUserRank(null);
+    } finally {
+      setLoadingDailyChallengeLeaderboard(false);
     }
   };
 
@@ -482,6 +531,21 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
         <ScrollView style={styles.contentScroll} showsVerticalScrollIndicator={true}>
           {mainTab === 'results' ? (
             <>
+              {/* Daily Challenge Badge */}
+              {dailyChallengeId && (
+                <Card style={styles.dailyChallengeBadge}>
+                  <View style={styles.dailyChallengeBadgeContent}>
+                    <Ionicons name="calendar" size={28} color={COLORS.accent} />
+                    <View style={styles.dailyChallengeBadgeInfo}>
+                      <Text style={styles.dailyChallengeBadgeTitle}>Daily Challenge</Text>
+                      <Text style={styles.dailyChallengeBadgeSubtitle}>
+                        You completed today's challenge!
+                      </Text>
+                    </View>
+                  </View>
+                </Card>
+              )}
+
               {/* Score Card */}
       <Card style={styles.scoreCard}>
         <View style={styles.scoreContainer}>
@@ -560,8 +624,67 @@ export const ResultScreen: React.FC<Props> = ({ navigation, route }) => {
         />
       </Card>
 
+      {/* Daily Challenge Rank Card */}
+      {dailyChallengeId && dailyChallengeUserRank && (
+        <Card style={styles.dailyChallengeRankCard}>
+          <View style={styles.dailyChallengeRankHeader}>
+            <Ionicons name="calendar" size={24} color={COLORS.accent} />
+            <Text style={styles.dailyChallengeRankTitle}>Daily Challenge Rank</Text>
+          </View>
+          <View style={styles.dailyChallengeRankContent}>
+            <View style={styles.dailyChallengeRankMain}>
+              <Text style={styles.dailyChallengeRankNumber}>#{dailyChallengeUserRank.rank}</Text>
+              <Text style={styles.dailyChallengeRankOutOf}>
+                out of {dailyChallengeUserRank.totalParticipants} participants
+              </Text>
+            </View>
+            <View style={styles.dailyChallengeRankStats}>
+              <View style={styles.dailyChallengeRankStatItem}>
+                <Ionicons name="stats-chart" size={18} color={COLORS.primary} />
+                <Text style={styles.dailyChallengeRankStatValue}>Top {dailyChallengeUserRank.percentile}%</Text>
+                <Text style={styles.dailyChallengeRankStatLabel}>Percentile</Text>
+              </View>
+              <View style={styles.dailyChallengeRankStatItem}>
+                <Ionicons name="trophy" size={18} color={COLORS.accent} />
+                <Text style={styles.dailyChallengeRankStatValue}>
+                  {dailyChallengeUserRank.score}/{dailyChallengeUserRank.totalMarks}
+                </Text>
+                <Text style={styles.dailyChallengeRankStatLabel}>Score</Text>
+              </View>
+              <View style={styles.dailyChallengeRankStatItem}>
+                <Ionicons name="checkmark-circle" size={18} color={COLORS.success} />
+                <Text style={styles.dailyChallengeRankStatValue}>{dailyChallengeUserRank.accuracy}%</Text>
+                <Text style={styles.dailyChallengeRankStatLabel}>Accuracy</Text>
+              </View>
+            </View>
+          </View>
+        </Card>
+      )}
+
+      {/* Daily Challenge Rewards */}
+      {dailyChallengeId && (
+        <Card style={styles.dailyChallengeRewardsCard}>
+          <View style={styles.dailyChallengeRewardsHeader}>
+            <Ionicons name="gift" size={24} color={COLORS.accent} />
+            <Text style={styles.dailyChallengeRewardsTitle}>Challenge Rewards</Text>
+          </View>
+          <View style={styles.dailyChallengeRewardsContent}>
+            <View style={styles.dailyChallengeRewardItem}>
+              <Ionicons name="trophy" size={20} color={COLORS.accent} />
+              <Text style={styles.dailyChallengeRewardLabel}>XP Earned</Text>
+              <Text style={styles.dailyChallengeRewardValue}>+25 XP</Text>
+            </View>
+            <View style={styles.dailyChallengeRewardItem}>
+              <Ionicons name="star" size={20} color={COLORS.warning} />
+              <Text style={styles.dailyChallengeRewardLabel}>Coins Earned</Text>
+              <Text style={styles.dailyChallengeRewardValue}>+25 Coins</Text>
+            </View>
+          </View>
+        </Card>
+      )}
+
       {/* User's Rank Card */}
-      {userRankData && (
+      {userRankData && !dailyChallengeId && (
         <Card style={styles.userRankCard}>
           <View style={styles.userRankHeader}>
             <Ionicons name="trophy" size={24} color={COLORS.accent} />
@@ -1978,5 +2101,129 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.sm,
     fontWeight: '600',
     color: COLORS.primary,
+  },
+  dailyChallengeBadge: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.accent + '15',
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.accent,
+  },
+  dailyChallengeBadgeContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    padding: SPACING.md,
+  },
+  dailyChallengeBadgeInfo: {
+    flex: 1,
+  },
+  dailyChallengeBadgeTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: 'bold',
+    color: COLORS.accent,
+    marginBottom: SPACING.xs / 2,
+  },
+  dailyChallengeBadgeSubtitle: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+  },
+  dailyChallengeRankCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.accent + '08',
+    borderWidth: 2,
+    borderColor: COLORS.accent + '40',
+  },
+  dailyChallengeRankHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  dailyChallengeRankTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: 'bold',
+    color: COLORS.text,
+  },
+  dailyChallengeRankContent: {
+    alignItems: 'center',
+  },
+  dailyChallengeRankMain: {
+    alignItems: 'center',
+    marginBottom: SPACING.md,
+  },
+  dailyChallengeRankNumber: {
+    fontSize: FONT_SIZES.xxxl,
+    fontWeight: 'bold',
+    color: COLORS.accent,
+    marginBottom: SPACING.xs,
+  },
+  dailyChallengeRankOutOf: {
+    fontSize: FONT_SIZES.md,
+    color: COLORS.textSecondary,
+  },
+  dailyChallengeRankStats: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    width: '100%',
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  dailyChallengeRankStatItem: {
+    alignItems: 'center',
+    gap: SPACING.xs / 2,
+    flex: 1,
+  },
+  dailyChallengeRankStatValue: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginTop: SPACING.xs / 2,
+  },
+  dailyChallengeRankStatLabel: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
+  },
+  dailyChallengeRewardsCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+    backgroundColor: COLORS.warning + '10',
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.warning,
+  },
+  dailyChallengeRewardsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.sm,
+    marginBottom: SPACING.md,
+  },
+  dailyChallengeRewardsTitle: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: 'bold',
+    color: COLORS.text,
+  },
+  dailyChallengeRewardsContent: {
+    flexDirection: 'row',
+    justifyContent: 'space-around',
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  dailyChallengeRewardItem: {
+    alignItems: 'center',
+    gap: SPACING.xs / 2,
+    flex: 1,
+  },
+  dailyChallengeRewardLabel: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+  },
+  dailyChallengeRewardValue: {
+    fontSize: FONT_SIZES.lg,
+    fontWeight: 'bold',
+    color: COLORS.accent,
+    marginTop: SPACING.xs / 2,
   },
 });

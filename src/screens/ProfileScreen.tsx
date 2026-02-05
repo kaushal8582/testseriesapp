@@ -9,6 +9,7 @@ import {
   Alert,
   StatusBar,
   Image,
+  Modal,
 } from 'react-native';
 import { Card } from '../components/Card';
 import { Loading } from '../components/Loading';
@@ -17,10 +18,13 @@ import { useAuth } from '../context/AuthContext';
 import { PerformanceSummary } from '../types';
 import * as userApi from '../api/user';
 import * as subscriptionApi from '../api/subscription';
+import * as examApi from '../api/exam';
+import { Exam } from '../types';
 import { RootStackParamList } from '../types';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { Ionicons } from '@expo/vector-icons';
 import { UserSubscription } from '../types/subscription';
+import { ExamPreferenceModal } from './ExamPreferenceModal';
 
 type ProfileScreenNavigationProp = StackNavigationProp<RootStackParamList, 'Profile'>;
 
@@ -39,6 +43,12 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
     coins: number;
     totalXP: number;
   } | null>(null);
+  const [examPreferences, setExamPreferences] = useState<{
+    examIds: string[];
+    primaryExamId?: string;
+  } | null>(null);
+  const [selectedExams, setSelectedExams] = useState<Exam[]>([]);
+  const [showExamModal, setShowExamModal] = useState(false);
 
   useEffect(() => {
     loadData();
@@ -80,6 +90,18 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
           totalXP: 0,
         });
       }
+
+      // Extract exam preferences from user profile
+      if (userProfile && userProfile.examPreference) {
+        setExamPreferences({
+          examIds: userProfile.examPreference.examIds || [],
+          primaryExamId: userProfile.examPreference.primaryExamId,
+        });
+        // Load selected exam details
+        if (userProfile.examPreference.examIds && userProfile.examPreference.examIds.length > 0) {
+          loadSelectedExams(userProfile.examPreference.examIds);
+        }
+      }
     } catch (error: any) {
       console.error('Failed to load profile data:', error);
       setPerformance(null);
@@ -89,10 +111,26 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
     }
   };
 
+  const loadSelectedExams = async (examIds: string[]) => {
+    try {
+      const examPromises = examIds.map(id => examApi.getExamById(id).catch(() => null));
+      const exams = await Promise.all(examPromises);
+      setSelectedExams(exams.filter(exam => exam !== null) as Exam[]);
+    } catch (error) {
+      console.error('Failed to load selected exams:', error);
+      setSelectedExams([]);
+    }
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
     await loadData();
     setRefreshing(false);
+  };
+
+  const handleExamPreferencesSaved = async () => {
+    setShowExamModal(false);
+    await loadData(); // Reload to get updated preferences
   };
 
   const handleLogout = () => {
@@ -176,17 +214,29 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
             <Text style={styles.statLabel}>Level</Text>
           </Card>
 
-          <Card style={styles.statCard}>
-            <Ionicons name="star" size={32} color={COLORS.accent} />
-            <Text style={styles.statValue}>{coins}</Text>
-            <Text style={styles.statLabel}>Coins</Text>
-          </Card>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('TransactionHistory', { type: 'coins' })}
+            activeOpacity={0.7}
+            style={{ flex: 1 }}
+          >
+            <Card style={styles.statCard}>
+              <Ionicons name="star" size={32} color={COLORS.accent} />
+              <Text style={styles.statValue}>{coins}</Text>
+              <Text style={styles.statLabel}>Coins</Text>
+            </Card>
+          </TouchableOpacity>
 
-          <Card style={styles.statCard}>
-            <Ionicons name="trending-up" size={32} color={COLORS.secondary} />
-            <Text style={styles.statValue}>{totalXP}</Text>
-            <Text style={styles.statLabel}>Total XP</Text>
-          </Card>
+          <TouchableOpacity
+            onPress={() => navigation.navigate('TransactionHistory', { type: 'xp' })}
+            activeOpacity={0.7}
+            style={{ flex: 1 }}
+          >
+            <Card style={styles.statCard}>
+              <Ionicons name="trending-up" size={32} color={COLORS.secondary} />
+              <Text style={styles.statValue}>{totalXP}</Text>
+              <Text style={styles.statLabel}>Total XP</Text>
+            </Card>
+          </TouchableOpacity>
         </View>
 
         {/* Subscription Card */}
@@ -260,6 +310,52 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
           </View>
         </Card>
 
+        {/* Exam Preparation Card */}
+        <Card style={styles.examPreparationCard}>
+          <View style={styles.examPreparationHeader}>
+            <View style={styles.examPreparationLeft}>
+              <Ionicons name="school" size={24} color={COLORS.primary} />
+              <View style={styles.examPreparationTextContainer}>
+                <Text style={styles.examPreparationTitle}>Exam Preparation</Text>
+                <Text style={styles.examPreparationSubtitle}>
+                  {examPreferences?.examIds?.length || 0} exam(s) selected
+                </Text>
+              </View>
+            </View>
+            <TouchableOpacity
+              onPress={() => setShowExamModal(true)}
+              style={styles.examEditButton}
+            >
+              <Ionicons name="pencil" size={20} color={COLORS.primary} />
+            </TouchableOpacity>
+          </View>
+          {selectedExams.length > 0 && (
+            <View style={styles.examPillsContainer}>
+              {selectedExams.map((exam) => (
+                <View
+                  key={exam._id}
+                  style={[
+                    styles.examPill,
+                    examPreferences?.primaryExamId === exam._id && styles.examPillPrimary,
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.examPillText,
+                      examPreferences?.primaryExamId === exam._id && styles.examPillTextPrimary,
+                    ]}
+                  >
+                    {exam.title}
+                  </Text>
+                  {examPreferences?.primaryExamId === exam._id && (
+                    <Ionicons name="star" size={12} color={COLORS.accent} style={{ marginLeft: 4 }} />
+                  )}
+                </View>
+              ))}
+            </View>
+          )}
+        </Card>
+
         {/* Logout Button */}
         <View style={styles.logoutContainer}>
           <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
@@ -268,6 +364,16 @@ export const ProfileScreen: React.FC<Props> = ({ navigation }) => {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      {/* Exam Preference Modal */}
+      {showExamModal && (
+        <ExamPreferenceModal
+          visible={showExamModal}
+          onClose={() => setShowExamModal(false)}
+          onSave={handleExamPreferencesSaved}
+          currentPreferences={examPreferences}
+        />
+      )}
     </View>
   );
 };
@@ -488,5 +594,65 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.md,
     fontWeight: '600',
     color: COLORS.error,
+  },
+  examPreparationCard: {
+    marginHorizontal: SPACING.lg,
+    marginBottom: SPACING.md,
+  },
+  examPreparationHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  examPreparationLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    flex: 1,
+  },
+  examPreparationTextContainer: {
+    flex: 1,
+  },
+  examPreparationTitle: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: '600',
+    color: COLORS.text,
+    marginBottom: SPACING.xs,
+  },
+  examPreparationSubtitle: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+  },
+  examEditButton: {
+    padding: SPACING.xs,
+  },
+  examPillsContainer: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SPACING.sm,
+    marginTop: SPACING.md,
+  },
+  examPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: COLORS.primary + '15',
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.primary + '30',
+  },
+  examPillPrimary: {
+    backgroundColor: COLORS.accent + '20',
+    borderColor: COLORS.accent,
+  },
+  examPillText: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.primary,
+    fontWeight: '500',
+  },
+  examPillTextPrimary: {
+    color: COLORS.accent,
+    fontWeight: '600',
   },
 });

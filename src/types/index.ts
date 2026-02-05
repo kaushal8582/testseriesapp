@@ -200,7 +200,7 @@ export type RootStackParamList = {
   Home: undefined;
   ExamList: { category?: string };
   TestList: { examId: string; examTitle: string };
-  TestInstruction: { testId: string; test: Test };
+  TestInstruction: { testId: string; test: Test; dailyChallengeId?: string };
   TestPlayer: { attemptId: string; testId: string };
   Result: { attemptId: string };
   Profile: undefined;
@@ -217,12 +217,17 @@ export type RootStackParamList = {
   QuizRoomPlayer: { roomCode: string };
   QuizResult: { roomCode: string };
   Leaderboard: undefined;
+  TransactionHistory: { type?: 'all' | 'xp' | 'coins' };
+  Achievements: undefined;
+  Analytics: undefined;
+  PaymentSuccess: { paymentId: string };
+  PaymentFailure: { paymentId?: string; errorMessage?: string };
 };
 
 export type MainTabParamList = {
   Home: undefined;
   Categories: undefined;
-  Progress: undefined;
+  Performance: undefined;
   Quiz: undefined;
   Profile: undefined;
 };
@@ -319,6 +324,48 @@ export interface LeaderboardEntry {
   accuracy: number;
   timeTaken: number;
   submittedAt: string;
+}
+
+// Transaction History Types
+export interface Transaction {
+  type: 'xp' | 'coins';
+  amount: number;
+  source: string;
+  sourceId: string;
+  sourceName: string;
+  examName: string;
+  isDailyChallenge: boolean;
+  dailyChallengeName: string | null;
+  bonuses: {
+    base?: number;
+    score?: number;
+    accuracy?: number;
+    streak?: number;
+    speed?: number;
+    perfect?: number;
+    firstAttempt?: number;
+    level?: number;
+  };
+  timestamp: string;
+  testScore?: number;
+  testAccuracy?: number;
+}
+
+export interface TransactionHistory {
+  transactions: Transaction[];
+  totals: {
+    totalXP: number;
+    totalCoinsEarned: number;
+    currentCoins: number;
+    calculatedXP: number;
+    calculatedCoins: number;
+  };
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    pages: number;
+  };
 }
 
 // Constants Types

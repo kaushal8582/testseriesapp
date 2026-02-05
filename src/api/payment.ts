@@ -51,3 +51,32 @@ export const getPaymentById = async (paymentId: string): Promise<Payment> => {
   }
 };
 
+/**
+ * Verify payment with Razorpay
+ */
+export const verifyPayment = async (paymentId: string, razorpayPaymentId: string, razorpayOrderId: string, razorpaySignature: string): Promise<Payment> => {
+  try {
+    const response = await apiClient.post<ApiResponse<{ payment: Payment }>>('/payments/verify', {
+      paymentId,
+      razorpayPaymentId,
+      razorpayOrderId,
+      razorpaySignature,
+    });
+    return response.data.data.payment;
+  } catch (error: any) {
+    throw new Error(error.message || 'Failed to verify payment');
+  }
+};
+
+/**
+ * Check payment status
+ */
+export const checkPaymentStatus = async (paymentId: string): Promise<Payment> => {
+  try {
+    const response = await apiClient.get<ApiResponse<{ payment: Payment }>>(`/payments/${paymentId}/status`);
+    return response.data.data.payment;
+  } catch (error: any) {
+    // If endpoint doesn't exist, use getPaymentById
+    return getPaymentById(paymentId);
+  }
+};

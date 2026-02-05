@@ -37,6 +37,11 @@ import { LeaderboardScreen } from '../screens/LeaderboardScreen';
 import { CreateQuizRoomScreen } from '../screens/CreateQuizRoomScreen';
 import { TestSelectionScreen } from '../screens/TestSelectionScreen';
 import { DateTimeSelectionScreen } from '../screens/DateTimeSelectionScreen';
+import { TransactionHistoryScreen } from '../screens/TransactionHistoryScreen';
+import { AchievementsScreen } from '../screens/AchievementsScreen';
+import { AnalyticsScreen } from '../screens/AnalyticsScreen';
+import { PaymentSuccessScreen } from '../screens/PaymentSuccessScreen';
+import { PaymentFailureScreen } from '../screens/PaymentFailureScreen';
 
 const Stack = createStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -75,13 +80,13 @@ const MainTabs = () => {
         }}
       />
       <Tab.Screen
-        name="Progress"
+        name="Performance"
         component={ProgressScreen}
         options={{
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="stats-chart" size={size} color={color} />
           ),
-          tabBarLabel: 'Progress',
+          tabBarLabel: 'Performance',
         }}
       />
       <Tab.Screen
@@ -174,6 +179,11 @@ const MainStack = () => {
         options={{ title: 'Attempt History' }}
       />
       <Stack.Screen
+        name="TransactionHistory"
+        component={TransactionHistoryScreen}
+        options={{ headerShown: false }}
+      />
+      <Stack.Screen
         name="EditProfile"
         component={EditProfileScreen}
         options={{ headerShown: false }}
@@ -187,6 +197,21 @@ const MainStack = () => {
         name="Payment"
         component={PaymentScreen}
         options={{ title: 'Payment' }}
+      />
+      <Stack.Screen
+        name="PaymentSuccess"
+        component={PaymentSuccessScreen}
+        options={{ 
+          title: 'Payment Success',
+          headerLeft: () => null,
+        }}
+      />
+      <Stack.Screen
+        name="PaymentFailure"
+        component={PaymentFailureScreen}
+        options={{ 
+          title: 'Payment Failed',
+        }}
       />
       <Stack.Screen
         name="CreateQuizRoom"
@@ -225,6 +250,22 @@ const MainStack = () => {
           title: 'Leaderboard',
           headerShown: true,
           headerBackTitleVisible: false,
+        }}
+      />
+      <Stack.Screen
+        name="Achievements"
+        component={AchievementsScreen}
+        options={{ 
+          title: 'Achievements',
+          headerShown: true,
+        }}
+      />
+      <Stack.Screen
+        name="Analytics"
+        component={AnalyticsScreen}
+        options={{ 
+          title: 'Analytics',
+          headerShown: true,
         }}
       />
     </Stack.Navigator>

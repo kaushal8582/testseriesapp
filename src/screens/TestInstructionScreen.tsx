@@ -24,7 +24,7 @@ interface Props {
 }
 
 export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { test } = route.params;
+  const { test, dailyChallengeId } = route.params;
   const { user } = useAuth();
   const [loading, setLoading] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
@@ -42,15 +42,24 @@ export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) =>
       return;
     }
     try {
-      // Check both normal and quiz attempts
-      const [normalResult, quizResult] = await Promise.all([
-        testAttemptApi.checkTestCompletion(test._id, 'normal'),
-        testAttemptApi.checkTestCompletion(test._id, 'quiz'),
-      ]);
-      
-      setIsCompleted(normalResult.isCompleted);
-      setCompletedAttempt(normalResult.attempt);
-      setQuizAttempt(quizResult.attempt);
+      // For daily challenges, we don't check normal completion (allow retaking)
+      // Only check normal completion if this is NOT a daily challenge
+      if (dailyChallengeId) {
+        // For daily challenge, allow starting even if test was completed normally
+        setIsCompleted(false);
+        setCompletedAttempt(null);
+        setQuizAttempt(null);
+      } else {
+        // Check both normal and quiz attempts for regular tests
+        const [normalResult, quizResult] = await Promise.all([
+          testAttemptApi.checkTestCompletion(test._id, 'normal'),
+          testAttemptApi.checkTestCompletion(test._id, 'quiz'),
+        ]);
+        
+        setIsCompleted(normalResult.isCompleted);
+        setCompletedAttempt(normalResult.attempt);
+        setQuizAttempt(quizResult.attempt);
+      }
     } catch (error) {
       console.error('Failed to check completion status:', error);
       setIsCompleted(false);
@@ -69,8 +78,10 @@ export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) =>
   };
 
   const handleStartTest = async () => {
-    if (isCompleted) {
-      // Navigate to result screen if test is already completed
+    // For daily challenges, always allow starting (even if normal test is completed)
+    // Daily challenges are separate attempts with separate leaderboards
+    if (isCompleted && !dailyChallengeId) {
+      // Navigate to result screen if test is already completed (only for normal tests)
       if (completedAttempt) {
         navigation.navigate('Result', { attemptId: completedAttempt._id });
       }
@@ -88,23 +99,53 @@ export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) =>
 
     setLoading(true);
     try {
-      const attempt = await testAttemptApi.startTest(test._id);
+      // Pass dailyChallengeId if this is a daily challenge
+      // Backend will allow this even if user completed test normally
+      const attempt = await testAttemptApi.startTest(test._id, dailyChallengeId);
       navigation.navigate('TestPlayer', { attemptId: attempt._id, testId: test._id });
     } catch (error: any) {
+      // Handle different error types with specific messages
       if (error.message?.includes('already completed')) {
-        // Refresh completion status
-        await checkCompletionStatus();
-        Alert.alert('Already Completed', 'You have already completed this test.', [
-          {
-            text: 'View Results',
-            onPress: () => {
-              if (completedAttempt) {
-                navigation.navigate('Result', { attemptId: completedAttempt._id });
-              }
+        if (dailyChallengeId) {
+          // User already completed THIS specific daily challenge
+          Alert.alert(
+            'Daily Challenge Completed',
+            'You have already completed today\'s daily challenge for this test. Your results are saved separately from your normal test attempts.',
+            [
+              {
+                text: 'View Results',
+                onPress: async () => {
+                  // Try to find the daily challenge attempt
+                  await checkCompletionStatus();
+                  if (completedAttempt) {
+                    navigation.navigate('Result', { attemptId: completedAttempt._id });
+                  }
+                },
+              },
+              { text: 'OK' },
+            ]
+          );
+        } else {
+          // Normal test already completed
+          await checkCompletionStatus();
+          Alert.alert('Already Completed', 'You have already completed this test.', [
+            {
+              text: 'View Results',
+              onPress: () => {
+                if (completedAttempt) {
+                  navigation.navigate('Result', { attemptId: completedAttempt._id });
+                }
+              },
             },
-          },
-          { text: 'OK' },
-        ]);
+            { text: 'OK' },
+          ]);
+        }
+      } else if (error.message?.includes('expired') || error.message?.includes('no longer active')) {
+        Alert.alert(
+          'Challenge Expired',
+          error.message || 'This daily challenge is no longer available. New challenges are available daily.',
+          [{ text: 'OK' }]
+        );
       } else {
         Alert.alert('Error', error.message || 'Failed to start test');
       }
@@ -134,6 +175,26 @@ export const TestInstructionScreen: React.FC<Props> = ({ navigation, route }) =>
           </View>
         )}
       </View>
+
+      {dailyChallengeId && (
+        <Card style={styles.dailyChallengeBanner}>
+          <View style={styles.dailyChallengeContent}>
+            <Ionicons name="calendar" size={24} color={COLORS.accent} />
+            <View style={styles.dailyChallengeInfo}>
+              <Text style={styles.dailyChallengeTitle}>Daily Challenge</Text>
+              <Text style={styles.dailyChallengeSubtitle}>
+                Complete this test to earn bonus rewards!
+              </Text>
+              <View style={styles.dailyChallengeNote}>
+                <Ionicons name="information-circle" size={14} color={COLORS.textSecondary} />
+                <Text style={styles.dailyChallengeNoteText}>
+                  This is a separate attempt. You can retake even if you completed this test before.
+                </Text>
+              </View>
+            </View>
+          </View>
+        </Card>
+      )}
 
       <Card style={styles.infoCard}>
         <View style={styles.infoRow}>
@@ -551,6 +612,49 @@ const styles = StyleSheet.create({
   },
   viewResultsButton: {
     marginTop: SPACING.sm,
+  },
+  dailyChallengeBanner: {
+    marginHorizontal: SPACING.lg,
+    marginTop: SPACING.md,
+    marginBottom: SPACING.sm,
+    backgroundColor: COLORS.accent + '15',
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.accent,
+  },
+  dailyChallengeContent: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.md,
+    padding: SPACING.md,
+  },
+  dailyChallengeInfo: {
+    flex: 1,
+  },
+  dailyChallengeTitle: {
+    fontSize: FONT_SIZES.md,
+    fontWeight: 'bold',
+    color: COLORS.accent,
+    marginBottom: SPACING.xs / 2,
+  },
+  dailyChallengeSubtitle: {
+    fontSize: FONT_SIZES.sm,
+    color: COLORS.textSecondary,
+    marginBottom: SPACING.xs,
+  },
+  dailyChallengeNote: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: SPACING.xs / 2,
+    marginTop: SPACING.xs,
+    paddingTop: SPACING.xs,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  dailyChallengeNoteText: {
+    fontSize: FONT_SIZES.xs,
+    color: COLORS.textSecondary,
+    flex: 1,
+    lineHeight: 16,
   },
 });
 
